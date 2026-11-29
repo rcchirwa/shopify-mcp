@@ -5,7 +5,7 @@ These exercise the operations layer DIRECTLY with a FakeClient — no MCP server
 no FastMCP import — proving the discounts operations are callable from non-MCP
 entry points (Story 10.27 / A5, AC4). discounts has no by-id/by-handle read pair
 and no duplicated selection set, so no shared GraphQL fragment is extracted
-(AC3 — the "no forced fragment" decision is pinned by test_no_shared_fragment).
+(AC3).
 
 Usage:
   cd ~/shopify-mcp
@@ -31,20 +31,6 @@ from shopify_mcp.shopify.operations import discounts as ops
 from shopify_mcp.shopify.queries import discounts as q
 from tests.support import FakeClient
 from tests.support.admin_schema_snapshot import SNAPSHOT_PATH
-
-# ---------- AC3: no shared fragment applies to discounts ----------
-
-
-def test_no_shared_fragment_in_discount_queries():
-    """discounts has no by-id/by-handle pair and no duplicated selection set, so
-    none of its GraphQL strings declares or spreads a fragment. GET_CODE_DISCOUNTS
-    uses inline fragments (`... on DiscountCodeBasic`) to select type-specific
-    fields off the `Discount` union — those are exempted, unlike a spread
-    (`...FragmentName`) of a *named* fragment declaration."""
-    assert "fragment " not in q.CREATE_DISCOUNT_CODE_BASIC
-    assert "..." not in q.CREATE_DISCOUNT_CODE_BASIC
-    assert "fragment " not in q.GET_CODE_DISCOUNTS
-
 
 # ---------- Story 9.17: eligibility selection, PII guard ----------
 #

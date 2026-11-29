@@ -5,8 +5,9 @@ These exercise the operations layer DIRECTLY with a FakeClient — no MCP server
 no FastMCP import — proving the inventory operations are callable from non-MCP
 entry points (Story 10.28 / A5, AC4). The two reads (GET_PRODUCT_INVENTORY and
 GET_INVENTORY_ITEM) share the 2024-07+ inventory-level quantities selection, so
-it is factored into one InventoryLevelQuantities fragment both spread (AC3 — the
-fragment-reuse decision is pinned by test_shared_inventory_level_fragment).
+it is factored into one InventoryLevelQuantities fragment both spread (AC3).
+test_admin_schema_contract.py validates every document against the pinned schema,
+so a broken spread fails there (Story 10.127).
 
 Usage:
   cd ~/shopify-mcp
@@ -20,17 +21,7 @@ from shopify_mcp.shopify.operations import inventory as ops
 from shopify_mcp.shopify.queries import inventory as q
 from tests.support import FakeClient
 
-# ---------- AC3: a shared inventory-level fragment IS extracted and reused ----
-
-
-def test_shared_inventory_level_fragment_is_reused():
-    """The quantities selection on InventoryLevel is identical across the two
-    reads, so it lives in one fragment that both GET queries spread."""
-    assert "fragment InventoryLevelQuantities on InventoryLevel" in q.INVENTORY_LEVEL_QUANTITIES
-    for query in (q.GET_PRODUCT_INVENTORY, q.GET_INVENTORY_ITEM):
-        assert "...InventoryLevelQuantities" in query
-        # the fragment definition is embedded in the query document it's used in
-        assert q.INVENTORY_LEVEL_QUANTITIES.strip() in query
+# ---------- Story 10.111: the shared fragment reads on-hand and committed ----
 
 
 def test_shared_fragment_reads_available_on_hand_and_committed():
@@ -45,12 +36,6 @@ def test_shared_fragment_reads_available_on_hand_and_committed():
     assert isinstance(arg.value, ListValueNode)
     names = [v.value for v in arg.value.values if isinstance(v, StringValueNode)]
     assert names == ["available", "on_hand", "committed"]
-
-
-def test_mutations_do_not_carry_the_read_fragment():
-    """The fragment is read-only; the mutations neither declare nor spread it."""
-    for mutation in (q.UPDATE_INVENTORY_ITEM_TRACKED, q.SET_INVENTORY):
-        assert "InventoryLevelQuantities" not in mutation
 
 
 # ---------- read operations (build vars + execute, return structured data) ----

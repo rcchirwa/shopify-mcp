@@ -8,8 +8,7 @@ entry points (Story 10.31 / A5, AC4). webhooks has no by-id/by-handle read pair
 pair, so no shared GraphQL fragment applies — the small ``endpoint { ... }`` union
 block that recurs between the list read and the create mutation is left inline,
 mirroring the un-factored ``{ shopMoney { amount } }`` money block in orders
-(Story 10.31 / A5, AC3). That "no forced fragment" decision is pinned by
-test_no_shared_fragment_in_webhooks_queries.
+(Story 10.31 / A5, AC3).
 
 Usage:
   cd ~/shopify-mcp
@@ -22,18 +21,6 @@ import pytest
 from shopify_mcp.shopify.operations import webhooks as ops
 from shopify_mcp.shopify.queries import webhooks as q
 from tests.support import FakeClient
-
-# ---------- AC3: no shared fragment applies to webhooks ----------
-
-
-def test_no_shared_fragment_in_webhooks_queries():
-    """webhooks has no by-id/by-handle pair and no entity-core shared across a read
-    pair, so none of its GraphQL strings declares or spreads a named fragment. The
-    inline ``... on WebhookHttpEndpoint`` union selection is a type condition, not a
-    named fragment, so it is intentionally not asserted against here."""
-    for query in (q.LIST_WEBHOOKS, q.CREATE_WEBHOOK, q.DELETE_WEBHOOK):
-        assert "fragment" not in query
-
 
 # ---------- read_webhooks (build vars + execute, return node list) ----------
 

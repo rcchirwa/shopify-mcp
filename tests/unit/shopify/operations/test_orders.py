@@ -5,8 +5,9 @@ These exercise the operations layer DIRECTLY with a FakeClient — no MCP server
 no FastMCP import — proving the orders operations are callable from non-MCP entry
 points (Story 10.29 / A5, AC4). The two reads (GET_ORDERS and GET_ORDER_BY_ID)
 share the order-node core selection, so it is factored into one OrderCoreFields
-fragment both spread (AC3 — the fragment-reuse decision is pinned by
-test_shared_order_core_fragment_is_reused). orders is a read-only domain — no
+fragment both spread (AC3). test_admin_schema_contract.py validates every
+document against the pinned schema, so a broken spread or a removed field such as
+referringSite fails there (Story 10.127). orders is a read-only domain — no
 mutations.
 
 Usage:
@@ -18,32 +19,9 @@ Usage:
 from shopify_mcp.shopify.operations import orders as ops
 from shopify_mcp.shopify.queries import orders as q
 from tests.support import FakeClient
+from tests.support.graphql_shape import field_names, walk_field
 
-# ---------- AC3: a shared order-node core fragment IS extracted and reused ----
-
-
-def test_shared_order_core_fragment_is_reused():
-    """The id/name/createdAt/total selection is identical across the two reads,
-    so it lives in one OrderCoreFields fragment that both GET queries spread."""
-    assert "fragment OrderCoreFields on Order" in q.ORDER_CORE_FIELDS
-    for query in (q.GET_ORDERS, q.GET_ORDER_BY_ID):
-        assert "...OrderCoreFields" in query
-        # the fragment definition is embedded in the query document it's used in
-        assert q.ORDER_CORE_FIELDS.strip() in query
-
-
-# ---------- Story 9.12: referringSite/landingSite removed from the Admin API --
-
-
-def test_get_orders_no_longer_selects_removed_traffic_fields():
-    """referringSite/landingSite were removed from Order — selecting either
-    fails every live call (Story 9.12)."""
-    assert "referringSite" not in q.GET_ORDERS
-    assert "landingSite" not in q.GET_ORDERS
-
-
-def test_get_order_by_id_no_longer_selects_removed_traffic_fields():
-    assert "referringSite" not in q.GET_ORDER_BY_ID
+# ---------- Story 9.12: traffic source comes from customerJourneySummary ------
 
 
 def test_get_orders_selects_first_and_last_visit_from_customer_journey_summary():
@@ -139,9 +117,16 @@ def test_read_order_missing_order_returns_none_and_empty_items():
 
 def test_get_orders_query_selects_lineitems_pageinfo():
     """GET_ORDERS must select lineItems.pageInfo.hasNextPage so the list path can
-    DETECT the fixed first:50 cap (it cannot paginate the nested connection)."""
-    assert "pageInfo" in q.GET_ORDERS
-    assert "hasNextPage" in q.GET_ORDERS
+    DETECT the fixed first:50 cap (it cannot paginate the nested connection).
+
+    Parsed, not substring-matched (Story 10.127): a substring check still passes
+    when pageInfo moves up from lineItems onto the orders connection, and then
+    capped_line_item_order_ids reads no hasNextPage and reports no order capped.
+    """
+    line_items = walk_field(q.GET_ORDERS, ["orders", "nodes", "lineItems"]).selection_set
+    assert "pageInfo" in field_names(line_items, "GET_ORDERS lineItems")
+    page_info = walk_field(q.GET_ORDERS, ["orders", "nodes", "lineItems", "pageInfo"]).selection_set
+    assert "hasNextPage" in field_names(page_info, "GET_ORDERS lineItems.pageInfo")
 
 
 def _node_with_line_item_page(oid, has_next):
