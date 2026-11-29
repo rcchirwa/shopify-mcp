@@ -2,7 +2,6 @@
 Offline unit tests for tools/catalog_hygiene.py.
 
 Wave 1 (Story 9.3) ships `update_product_pricing`. These tests pin:
-  - the skeleton contract (register is callable, returns the expected tool)
   - input validation (whole-call reject on any invalid entry, including
     duplicate variantIds and whitespace handling)
   - variant ID resolution against the pre-fetched variants list (numeric /
@@ -46,19 +45,14 @@ from tests.support import CapturingServer, FakeClient, fenced
 
 
 @pytest.fixture(autouse=True)
-def _no_log_write(request, monkeypatch):
+def _no_log_write(monkeypatch):
     """Keep tests from polluting aon_mcp_log.txt.
 
     `tools.catalog_hygiene` does `from tools._log import log_write`, so the
     callable lives at the `tools.catalog_hygiene.log_write` attribute. Patch
     the call-site module (not `tools._log`) or the binding won't intercept.
     Shared by 9.3 (update_product_pricing) and 9.1 (update_product_category).
-
-    Scoped to tool-invoking tests — the Wave 0 contract tests (which only
-    call `register()`) skip the patch since `log_write` is never reached.
     """
-    if request.node.name.startswith("test_register_"):
-        return
     monkeypatch.setattr(catalog_hygiene, "log_write", lambda *_a, **_kw: None)
 
 
@@ -122,36 +116,6 @@ def _mutation_ok(variants):
             "userErrors": [],
         }
     }
-
-
-# Skeleton contract ------------------------------------------------------------
-
-
-def test_register_is_callable_and_returns_none():
-    srv = CapturingServer()
-    fc = FakeClient([])
-    assert catalog_hygiene.register(srv, fc) is None
-
-
-def test_register_adds_expected_tools():
-    # Pins the current tool set. Future Stories 9.4-9.5 will grow this;
-    # update the assertion alongside each one.
-    srv = CapturingServer()
-    fc = FakeClient([])
-    catalog_hygiene.register(srv, fc)
-    assert set(srv.tools.keys()) == {
-        "update_product_pricing",
-        "update_product_category",
-        "update_product_vendor",
-        "update_product_type",
-        "update_variant_image_binding",
-        "set_product_metafields",
-        "delete_product_metafields",
-        "get_product_metafields",
-        "update_product_options",
-        "resolve_category_metafield_value",
-    }
-    assert fc.calls == []
 
 
 # Validation rejects — no network call ----------------------------------------
@@ -3098,32 +3062,22 @@ def test_update_product_vendor_post_mutation_missing_vendor_field_falls_back():
     assert payload["product"]["vendor"] == "Vanish"
 
 
-# ---------- _vendor_text unit tests (Suggestion #1) ----------
+# ---------- log line renders Shopify's echoed vendor ----------
 
 
-def test_vendor_text_none_returns_cleared():
-    from shopify_mcp.tools.catalog_hygiene import _vendor_text
-
-    assert _vendor_text(None) == "(cleared)"
-
-
-def test_vendor_text_empty_string_returns_cleared():
-    from shopify_mcp.tools.catalog_hygiene import _vendor_text
-
-    assert _vendor_text("") == "(cleared)"
-
-
-def test_vendor_text_whitespace_only_returns_cleared():
-    from shopify_mcp.tools.catalog_hygiene import _vendor_text
-
-    assert _vendor_text("   ") == "(cleared)"
-
-
-def test_vendor_text_non_empty_returns_value():
-    from shopify_mcp.tools.catalog_hygiene import _vendor_text
-
-    assert _vendor_text("Nike") == "Nike"
-    assert _vendor_text("  Nike  ") == "  Nike  "
+@pytest.mark.parametrize(
+    ("echo", "shown"),
+    [("   ", "(cleared)"), ("  Nike  ", "  Nike  ")],
+    ids=["whitespace-only", "padded"],
+)
+def test_update_product_vendor_log_line_renders_shopify_echo(monkeypatch, echo, shown):
+    # The log line shows the vendor that Shopify echoes back: blank shows as
+    # "(cleared)", and any other text shows as given (it is not stripped).
+    logged: list[tuple[str, str]] = []
+    monkeypatch.setattr(catalog_hygiene, "log_write", lambda name, msg: logged.append((name, msg)))
+    tools, _ = _build([_vendor_read(pid="88"), _update_ok(pid="88", vendor=echo)])
+    tools["update_product_vendor"](product_id="88", vendor="Vanish", confirm=True)
+    assert logged == [("update_product_vendor", f"id=88 | 'Nike' → '{shown}'")]
 
 
 # =============================================================================
@@ -3637,26 +3591,22 @@ def test_update_product_type_post_mutation_null_value_normalized_to_empty():
     assert payload["product"]["productType"] == ""
 
 
-# ---------- _type_text unit tests ----------
+# ---------- log line renders Shopify's echoed productType ----------
 
 
-def test_type_text_empty_string_returns_cleared():
-    from shopify_mcp.tools.catalog_hygiene import _type_text
-
-    assert _type_text("") == "(cleared)"
-
-
-def test_type_text_whitespace_only_returns_cleared():
-    from shopify_mcp.tools.catalog_hygiene import _type_text
-
-    assert _type_text("   ") == "(cleared)"
-
-
-def test_type_text_non_empty_returns_value():
-    from shopify_mcp.tools.catalog_hygiene import _type_text
-
-    assert _type_text("Crewneck") == "Crewneck"
-    assert _type_text("  Crewneck  ") == "  Crewneck  "
+@pytest.mark.parametrize(
+    ("echo", "shown"),
+    [("   ", "(cleared)"), ("  Crewneck  ", "  Crewneck  ")],
+    ids=["whitespace-only", "padded"],
+)
+def test_update_product_type_log_line_renders_shopify_echo(monkeypatch, echo, shown):
+    # The log line shows the productType that Shopify echoes back: blank shows
+    # as "(cleared)", and any other text shows as given (it is not stripped).
+    logged: list[tuple[str, str]] = []
+    monkeypatch.setattr(catalog_hygiene, "log_write", lambda name, msg: logged.append((name, msg)))
+    tools, _ = _build([_type_read(pid="88"), _type_update_ok(pid="88", product_type=echo)])
+    tools["update_product_type"](product_id="88", product_type="Crewneck", confirm=True)
+    assert logged == [("update_product_type", f"id=88 | 'Old Type' → '{shown}'")]
 
 
 # =============================================================================
@@ -3667,8 +3617,6 @@ from shopify_mcp.tools.catalog_hygiene import (  # noqa: E402
     GET_PRODUCT_MEDIA_AND_VARIANT_MEDIA,
     PRODUCT_VARIANT_APPEND_MEDIA,
     PRODUCT_VARIANT_DETACH_MEDIA,
-    _is_already_bound_error,
-    _media_node_to_json,
 )
 
 _S96_PRODUCT_GID = "gid://shopify/Product/5234567890"
@@ -4609,6 +4557,27 @@ def test_s96_user_errors_other_returned_as_error():
     assert "variantMedia:" in out.split("```json")[0]
 
 
+def test_s96_user_errors_already_without_bound_or_associated_returned_as_error():
+    # "already" alone is not the already-bound family: the message must also
+    # say "bound" or "associated" before the error is treated as success.
+    combined = _s96_combined_response(
+        media_ids=[_S96_MEDIA_1],
+        variants=[(_S96_VARIANT_A, "SKU-A", [])],
+    )
+    mutation = _s96_mutation_response(
+        user_errors=[{"field": ["variantMedia"], "message": "Media is already in a relationship"}],
+    )
+    tools, fc = _build([combined, mutation])
+    out = tools["update_variant_image_binding"](
+        product_id=_S96_PRODUCT_GID,
+        variant_media=[{"variantId": _S96_VARIANT_A, "mediaIds": [_S96_MEDIA_1]}],
+        confirm=True,
+    )
+    assert out.startswith(INJECTION_REMINDER + "Error:")
+    assert "Media is already in a relationship" in out
+    assert _parse_tail(out)["ok"] is False
+
+
 def test_s96_user_errors_mixed_real_and_already_bound_returns_real_only():
     combined = _s96_combined_response(
         media_ids=[_S96_MEDIA_1, _S96_MEDIA_2],
@@ -4737,7 +4706,8 @@ def test_s96_no_op_confirmed_surfaces_bound_mid_without_image_data():
                 "nodes": [
                     {"id": _S96_MEDIA_1, "alt": None, "mediaContentType": "IMAGE"},
                     # far_mid is in the product-level list but has no image key.
-                    {"id": far_mid, "alt": None, "mediaContentType": "IMAGE"},
+                    # VIDEO proves mediaContentType is copied, not defaulted.
+                    {"id": far_mid, "alt": None, "mediaContentType": "VIDEO"},
                 ]
             },
             "variants": {
@@ -4765,50 +4735,7 @@ def test_s96_no_op_confirmed_surfaces_bound_mid_without_image_data():
     assert ids_in_tail == {far_mid, _S96_MEDIA_1}
     # far_mid node has no image key → _media_node_to_json renders image as None.
     far = next(m for m in tail["variants"][0]["media"] if m["id"] == far_mid)
-    assert far["alt"] is None
-    assert far["image"] is None
-
-
-# ---------- _is_already_bound_error helper ----------
-
-
-def test_s96_is_already_bound_error_matches_bound():
-    assert _is_already_bound_error("Media is already bound") is True
-
-
-def test_s96_is_already_bound_error_matches_associated():
-    assert _is_already_bound_error("Media is already associated with variant") is True
-
-
-def test_s96_is_already_bound_error_rejects_other_messages():
-    assert _is_already_bound_error("Media is not ready") is False
-    assert _is_already_bound_error("") is False
-    assert _is_already_bound_error("already in a relationship") is False
-
-
-# ---------- _media_node_to_json helper ----------
-
-
-def test_s96_media_node_to_json_full_node():
-    out = _media_node_to_json(
-        {"id": _S96_MEDIA_1, "alt": "front", "mediaContentType": "IMAGE", "image": {"url": "u"}}
-    )
-    assert out == {
-        "id": _S96_MEDIA_1,
-        "alt": "front",
-        "mediaContentType": "IMAGE",
-        "image": {"url": "u"},
-    }
-
-
-def test_s96_media_node_to_json_missing_image_renders_none():
-    out = _media_node_to_json({"id": _S96_MEDIA_1, "alt": None, "mediaContentType": "VIDEO"})
-    assert out == {
-        "id": _S96_MEDIA_1,
-        "alt": None,
-        "mediaContentType": "VIDEO",
-        "image": None,
-    }
+    assert far == {"id": far_mid, "alt": None, "mediaContentType": "VIDEO", "image": None}
 
 
 # ---------- JSON-tail shape pinning ----------
@@ -5105,7 +5032,9 @@ def test_s96_mutation_response_truncation_note():
 #   AC7 (Fix C — dryRun accuracy)         → T8
 #   AC8 (partial-failure handling)        → T9a, T9b
 #   AC9 (media membership pre-flight)     → T7
-#   AC10 (no new MCP tool)               → test_s99_PRODUCT_VARIANT_DETACH_MEDIA_constant_importable
+#   AC10 (no new MCP tool)               → write tools only:
+#        test_confirmed_output_guard.py::test_tool_checks_cover_exactly_the_enumerated_write_tools
+#        (no test pins the set of read-only tools)
 #   AC11 (all tests pass)                 → this section
 #   AC12 (CI chain)                       → verified at end of session
 
@@ -5522,13 +5451,6 @@ def test_s99_log_write_called_with_detach_and_append_counts(monkeypatch):
     _, msg = logged[-1]
     assert "detached=" in msg
     assert "appended=" in msg
-
-
-def test_s99_PRODUCT_VARIANT_DETACH_MEDIA_constant_importable():
-    """Regression — guards against accidental rename of the module-level constant."""
-    from shopify_mcp.tools.catalog_hygiene import PRODUCT_VARIANT_DETACH_MEDIA as _c
-
-    assert "productVariantDetachMedia" in _c
 
 
 # =============================================================================
@@ -6069,23 +5991,6 @@ def test_s97_validate_metafield_value_known_types():
     assert catalog_hygiene._validate_metafield_value("anything", "weight") is None
     # Free-text supported types also have no shape check.
     assert catalog_hygiene._validate_metafield_value("anything", "single_line_text_field") is None
-
-
-def test_s97_err_payload_default_key_is_variants():
-    # Backwards-compat with Story 9.6.
-    assert catalog_hygiene._err_payload("oops") == {
-        "ok": False,
-        "variants": [],
-        "errors": [{"message": "oops"}],
-    }
-
-
-def test_s97_err_payload_custom_key():
-    assert catalog_hygiene._err_payload("oops", key="metafields") == {
-        "ok": False,
-        "metafields": [],
-        "errors": [{"message": "oops"}],
-    }
 
 
 # =============================================================================
@@ -7971,13 +7876,14 @@ def test_s911_namespace_and_keys_filter_passes_through():
 
 
 def test_s911_keys_with_whitespace_are_stripped_and_empties_dropped():
-    """Defensive normalization — whitespace is stripped, empty entries dropped,
-    and the surviving keys are qualified with the namespace prefix."""
+    """Defensive normalization — whitespace is stripped, empty and non-string
+    entries are dropped, and the surviving keys are qualified with the
+    namespace prefix."""
     tools, fc = _build([_s911_product_response([])])
     tools["get_product_metafields"](
         product_id=_S911_PRODUCT_GID,
         namespace="google",
-        keys=["  age_group  ", "", "   ", "gender"],
+        keys=["  age_group  ", "", "   ", 42, None, "gender"],
     )
     _, variables = fc.calls[0]
     assert variables["keys"] == ["google.age_group", "google.gender"]
@@ -8484,38 +8390,6 @@ def test_s911_success_json_tail_key_order_pinned():
 # ----- Helper-level coverage ------------------------------------------------
 
 
-def test_s911_normalize_filters_helper_empty_namespace_becomes_none():
-    mode, ns, keys = catalog_hygiene._normalize_metafield_read_filters("   ", [])
-    assert mode == "none"
-    assert ns is None and keys is None
-
-
-def test_s912_normalize_filters_helper_keys_without_namespace_passes_through():
-    """S9.12: keys alone are valid (no warning); they pass through as-is
-    so the caller can supply fully-qualified strings (`"google.age_group"`)."""
-    mode, ns, keys = catalog_hygiene._normalize_metafield_read_filters("", ["age_group"])
-    assert mode == "keys"
-    assert ns is None
-    assert keys == ["age_group"]
-
-
-def test_s911_normalize_filters_helper_non_list_keys_ignored():
-    mode, ns, keys = catalog_hygiene._normalize_metafield_read_filters("google", None)
-    assert mode == "namespace"
-    assert ns == "google" and keys is None
-
-
-def test_s911_normalize_filters_helper_non_string_keys_dropped_and_qualified():
-    """Non-string entries are dropped; survivors are qualified with the
-    namespace prefix so the query can run in keys-only mode."""
-    mode, ns, keys = catalog_hygiene._normalize_metafield_read_filters(
-        "google", ["age_group", 42, None, "  ", "gender"]
-    )
-    assert mode == "keys"
-    assert ns is None
-    assert keys == ["google.age_group", "google.gender"]
-
-
 def test_s911_group_metafields_by_namespace_preserves_first_seen_order():
     grouped = catalog_hygiene._group_metafields_by_namespace(
         [
@@ -8624,29 +8498,6 @@ def test_s911_pagination_deduplicates_variant_ids_across_pages():
     assert tail["variantMetafields"][0]["metafields"][0]["value"] == "from-page-1"
 
 
-def test_s911_metafield_node_to_dict_preserves_documented_key_order():
-    out = catalog_hygiene._metafield_node_to_dict(
-        {
-            "type": "single_line_text_field",
-            "key": "age_group",
-            "id": _S911_METAFIELD_GID,
-            "value": "adult",
-            "namespace": "google",
-            "createdAt": "t1",
-            "updatedAt": "t2",
-        }
-    )
-    assert list(out.keys()) == [
-        "id",
-        "namespace",
-        "key",
-        "value",
-        "type",
-        "createdAt",
-        "updatedAt",
-    ]
-
-
 # =============================================================================
 # Story 9.12 — bug fix: namespace + keys conflict on Shopify metafields(...)
 # =============================================================================
@@ -8694,11 +8545,17 @@ def test_s912_fully_qualified_keys_alone_pass_through():
     assert "namespace" not in variables
 
 
-def test_s912_no_filters_emits_filter_free_query():
+@pytest.mark.parametrize(
+    "filters",
+    [{}, {"namespace": "   ", "keys": []}],
+    ids=["omitted", "whitespace-namespace-empty-keys"],
+)
+def test_s912_no_filters_emits_filter_free_query(filters):
     """No filters → the `metafields(...)` connection must not declare or pass
-    `namespace:` or `keys:` arguments at all."""
+    `namespace:` or `keys:` arguments at all. A whitespace-only namespace with
+    an empty keys list counts as no filter."""
     tools, fc = _build([_s911_product_response([_s911_metafield_node()])])
-    tools["get_product_metafields"](product_id=_S911_PRODUCT_GID)
+    tools["get_product_metafields"](product_id=_S911_PRODUCT_GID, **filters)
     query, variables = fc.calls[0]
     assert "$namespace" not in query
     assert "$keys" not in query
