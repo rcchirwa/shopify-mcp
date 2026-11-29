@@ -4575,6 +4575,7 @@ def test_s96_user_errors_already_without_bound_or_associated_returned_as_error()
     )
     assert out.startswith(INJECTION_REMINDER + "Error:")
     assert "Media is already in a relationship" in out
+    assert _parse_tail(out)["ok"] is False
 
 
 def test_s96_user_errors_mixed_real_and_already_bound_returns_real_only():
@@ -5031,7 +5032,9 @@ def test_s96_mutation_response_truncation_note():
 #   AC7 (Fix C — dryRun accuracy)         → T8
 #   AC8 (partial-failure handling)        → T9a, T9b
 #   AC9 (media membership pre-flight)     → T7
-#   AC10 (no new MCP tool)               → test_confirmed_output_guard.py::test_tool_checks_cover_exactly_the_enumerated_write_tools
+#   AC10 (no new MCP tool)               → write tools only:
+#        test_confirmed_output_guard.py::test_tool_checks_cover_exactly_the_enumerated_write_tools
+#        (no test pins the set of read-only tools)
 #   AC11 (all tests pass)                 → this section
 #   AC12 (CI chain)                       → verified at end of session
 
