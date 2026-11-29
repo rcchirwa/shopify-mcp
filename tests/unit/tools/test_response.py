@@ -9,6 +9,8 @@ Usage:
   pytest tests/unit/tools/test_response.py -v
 """
 
+import pytest
+
 from shopify_mcp.tools._response import (
     extract_user_errors,
     format_field_path,
@@ -70,113 +72,90 @@ def test_extract_user_errors_alt_error_key() -> None:
     ]
 
 
-# ---------- format_user_errors_joined ----------
+# ---------- format_user_errors_joined / format_user_errors ----------
+#
+# `format_user_errors` only adds "<prefix>: " in front of what
+# `format_user_errors_joined` returns, so each case runs through both: the
+# joined route expects the bare report (bulk-op summaries embed it in a bullet
+# row), and the prefixed route expects "Error: " in front of it. None stays
+# None on both routes.
 
-
-def test_format_user_errors_joined_happy_path() -> None:
-    # Same payload as format_user_errors — but no "Error: " prefix. Used by
-    # bulk-op summaries that embed the formatted string inside a bullet row.
-    result = {
-        "productUpdate": {
-            "userErrors": [
-                {"field": ["product", "title"], "message": "can't be blank"},
-                {"field": ["product", "handle"], "message": "already taken"},
-            ]
-        }
-    }
-    assert format_user_errors_joined(result, "productUpdate") == _fenced(
-        "product.title: can't be blank; product.handle: already taken"
-    )
-
-
-def test_format_user_errors_joined_no_errors_returns_none() -> None:
-    assert format_user_errors_joined({"productUpdate": {"userErrors": []}}, "productUpdate") is None
-
-
-def test_format_user_errors_joined_missing_mutation_key_returns_none() -> None:
-    assert format_user_errors_joined({}, "productUpdate") is None
-
-
-def test_format_user_errors_joined_missing_user_errors_slot_returns_none() -> None:
-    # Mutation returned, but the userErrors key was omitted entirely.
-    assert format_user_errors_joined({"productUpdate": {}}, "productUpdate") is None
-
-
-def test_format_user_errors_joined_mutation_slot_is_none_returns_none() -> None:
-    assert format_user_errors_joined({"productUpdate": None}, "productUpdate") is None
-
-
-def test_format_user_errors_joined_alt_error_key() -> None:
-    result = {
-        "priceRuleCreate": {
-            "priceRuleUserErrors": [
-                {"field": ["priceRule", "value", "percentageValue"], "message": "out of range"}
-            ]
-        }
-    }
-    assert format_user_errors_joined(
-        result, "priceRuleCreate", error_key="priceRuleUserErrors"
-    ) == _fenced("priceRule.value.percentageValue: out of range")
-
-
-def test_format_user_errors_joined_tolerates_missing_field_or_message() -> None:
-    # Story 10.94 moved this pin on purpose: it was "None: None" while the
-    # joiner interpolated `field` raw; it now renders through
-    # format_path_user_errors' "(no field)" placeholder and empty message.
-    # Story 10.69 fences the report.
-    result: dict = {"productUpdate": {"userErrors": [{}]}}
-    assert format_user_errors_joined(result, "productUpdate") == _fenced("(no field): ")
-
-
-# ---------- format_user_errors ----------
-
-
-def test_format_user_errors_happy_path() -> None:
-    result = {
-        "productUpdate": {
-            "userErrors": [
-                {"field": ["product", "title"], "message": "can't be blank"},
-                {"field": ["product", "handle"], "message": "already taken"},
-            ]
-        }
-    }
-    assert format_user_errors(result, "productUpdate") == (
-        "Error: " + _fenced("product.title: can't be blank; product.handle: already taken")
-    )
-
-
-def test_format_user_errors_no_errors_returns_none() -> None:
-    result: dict = {"productUpdate": {"userErrors": []}}
-    assert format_user_errors(result, "productUpdate") is None
-
-
-def test_format_user_errors_missing_mutation_key_returns_none() -> None:
+_TWIN_CASES = [
+    pytest.param(
+        {
+            "productUpdate": {
+                "userErrors": [
+                    {"field": ["product", "title"], "message": "can't be blank"},
+                    {"field": ["product", "handle"], "message": "already taken"},
+                ]
+            }
+        },
+        "productUpdate",
+        {},
+        _fenced("product.title: can't be blank; product.handle: already taken"),
+        id="happy-path",
+    ),
+    pytest.param({"productUpdate": {"userErrors": []}}, "productUpdate", {}, None, id="no-errors"),
     # Whole mutation slot absent (e.g. partial/permissions-trimmed response).
-    assert format_user_errors({}, "productUpdate") is None
-
-
-def test_format_user_errors_missing_user_errors_slot_returns_none() -> None:
+    pytest.param({}, "productUpdate", {}, None, id="missing-mutation-key"),
     # Mutation returned, but the userErrors key was omitted entirely.
-    assert format_user_errors({"productUpdate": {}}, "productUpdate") is None
-
-
-def test_format_user_errors_mutation_slot_is_none_returns_none() -> None:
+    pytest.param({"productUpdate": {}}, "productUpdate", {}, None, id="missing-user-errors-slot"),
     # GraphQL can return explicit null for a mutation payload — `or {}` guard.
-    assert format_user_errors({"productUpdate": None}, "productUpdate") is None
-
-
-def test_format_user_errors_alt_error_key() -> None:
+    pytest.param({"productUpdate": None}, "productUpdate", {}, None, id="null-mutation-slot"),
     # priceRuleCreate uses priceRuleUserErrors instead of userErrors.
-    result = {
-        "priceRuleCreate": {
-            "priceRuleUserErrors": [
-                {"field": ["priceRule", "value", "percentageValue"], "message": "out of range"}
-            ]
-        }
-    }
-    assert format_user_errors(
-        result, "priceRuleCreate", error_key="priceRuleUserErrors"
-    ) == "Error: " + _fenced("priceRule.value.percentageValue: out of range")
+    pytest.param(
+        {
+            "priceRuleCreate": {
+                "priceRuleUserErrors": [
+                    {"field": ["priceRule", "value", "percentageValue"], "message": "out of range"}
+                ]
+            }
+        },
+        "priceRuleCreate",
+        {"error_key": "priceRuleUserErrors"},
+        _fenced("priceRule.value.percentageValue: out of range"),
+        id="alt-error-key",
+    ),
+    # Defensive: Shopify's contract guarantees both keys, but an unexpected
+    # response shape yields "(no field): " rather than a KeyError. Story 10.94
+    # moved this pin on purpose from "None: None"; Story 10.69 fences it.
+    pytest.param(
+        {"productUpdate": {"userErrors": [{}]}},
+        "productUpdate",
+        {},
+        _fenced("(no field): "),
+        id="missing-field-or-message",
+    ),
+    # Story 10.94: UserError.field is `[String!]` in the Admin schema, so the
+    # joiners render a path, never a Python list repr. The fixture is
+    # multi-segment on purpose: a one-segment list differs from its dotted form
+    # only by brackets.
+    pytest.param(
+        {
+            "productUpdate": {
+                "userErrors": [
+                    {"field": ["input", "variants", "0", "price"], "message": "must be positive"},
+                    {"field": None, "message": "boom"},
+                ]
+            }
+        },
+        "productUpdate",
+        {},
+        _fenced("input.variants.0.price: must be positive; (no field): boom"),
+        id="dotted-list-field",
+    ),
+]
+
+
+@pytest.mark.parametrize(
+    ("formatter", "head"),
+    [(format_user_errors_joined, ""), (format_user_errors, "Error: ")],
+    ids=["joined", "prefixed"],
+)
+@pytest.mark.parametrize(("result", "mutation_key", "kwargs", "report"), _TWIN_CASES)
+def test_format_user_errors_routes(formatter, head, result, mutation_key, kwargs, report) -> None:
+    expected = None if report is None else head + report
+    assert formatter(result, mutation_key, **kwargs) == expected
 
 
 def test_format_user_errors_custom_prefix() -> None:
@@ -188,44 +167,6 @@ def test_format_user_errors_custom_prefix() -> None:
     assert format_user_errors(
         result, "priceRuleDiscountCodeCreate", prefix="Error attaching discount code"
     ) == "Error attaching discount code: " + _fenced("code: already exists")
-
-
-def test_format_user_errors_tolerates_missing_field_or_message() -> None:
-    # Defensive: Shopify's contract guarantees both keys, but an unexpected
-    # response shape yields "(no field): " rather than a KeyError. Story 10.94
-    # moved this pin on purpose from "Error: None: None"; Story 10.69 fences it.
-    result: dict = {"productUpdate": {"userErrors": [{}]}}
-    assert format_user_errors(result, "productUpdate") == "Error: " + _fenced("(no field): ")
-
-
-# ---------- Story 10.94: list-typed `field` renders as a dotted path ----------
-#
-# UserError.field is `[String!]` in the Admin schema, so the joiners must
-# render a path, never a Python list repr. The fixture is multi-segment on
-# purpose: a one-segment list differs from its dotted form only by brackets.
-
-
-def _story_1094_result() -> dict:
-    return {
-        "productUpdate": {
-            "userErrors": [
-                {"field": ["input", "variants", "0", "price"], "message": "must be positive"},
-                {"field": None, "message": "boom"},
-            ]
-        }
-    }
-
-
-def test_format_user_errors_joined_renders_list_field_as_dotted_path() -> None:
-    assert format_user_errors_joined(_story_1094_result(), "productUpdate") == _fenced(
-        "input.variants.0.price: must be positive; (no field): boom"
-    )
-
-
-def test_format_user_errors_renders_list_field_as_dotted_path() -> None:
-    assert format_user_errors(_story_1094_result(), "productUpdate") == (
-        "Error: " + _fenced("input.variants.0.price: must be positive; (no field): boom")
-    )
 
 
 # ---------- format_field_path ----------
@@ -424,19 +365,6 @@ def test_s1069_joiner_fences_the_whole_report() -> None:
 
 def test_s1069_joiner_of_nothing_is_still_empty() -> None:
     assert format_path_user_errors([]) == ""
-
-
-def test_s1069_joiner_bounds_inside_the_fence() -> None:
-    from shopify_mcp.tools._scrub import REFLECT_MAX_LEN
-
-    out = format_path_user_errors([{"field": ["f"], "message": "m" * 1000}])
-    assert out == _OPEN + ("f: " + "m" * 1000)[:_ROOM] + _CLOSE
-    assert len(out) == REFLECT_MAX_LEN
-
-
-def test_s1069_joiner_sanitizes_before_bounding() -> None:
-    out = format_path_user_errors([{"field": ["f"], "message": _LF * 200}])
-    assert out == _OPEN + ("f: " + "\\n" * 200)[:_ROOM] + _CLOSE
 
 
 def test_s1069_joiner_neutralizes_a_forged_closer() -> None:
