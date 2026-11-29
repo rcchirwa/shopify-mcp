@@ -22,26 +22,6 @@ from shopify_mcp.shopify.queries import products as q
 from tests.support import FakeClient, collection_products_page, products_page
 from tests.support.graphql_shape import field_names, walk_field
 
-# ---------- AC3: shared GraphQL fragment reused across by-id / by-handle ----------
-
-
-def test_core_fragment_defined_once_and_reused():
-    """GET_PRODUCT_BY_ID and GET_PRODUCT_BY_HANDLE both spread the same
-    product-core fragment instead of duplicating the selection set."""
-    assert "fragment ProductCoreFields on Product" in q.GET_PRODUCT_BY_ID
-    assert "fragment ProductCoreFields on Product" in q.GET_PRODUCT_BY_HANDLE
-    assert "...ProductCoreFields" in q.GET_PRODUCT_BY_ID
-    assert "...ProductCoreFields" in q.GET_PRODUCT_BY_HANDLE
-
-
-def test_full_fragment_defined_once_and_reused():
-    """The full-record by-id / by-handle pair shares a fragment too."""
-    assert "fragment ProductFullFields on Product" in q.GET_PRODUCT_FULL_BY_ID
-    assert "fragment ProductFullFields on Product" in q.GET_PRODUCT_FULL_BY_HANDLE
-    assert "...ProductFullFields" in q.GET_PRODUCT_FULL_BY_ID
-    assert "...ProductFullFields" in q.GET_PRODUCT_FULL_BY_HANDLE
-
-
 # ---------- discriminator guard (non-MCP callers must pass id or handle) ----------
 
 

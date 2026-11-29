@@ -5,10 +5,8 @@ These exercise the operations layer DIRECTLY with a FakeClient — no MCP server
 no FastMCP import — proving the operations are callable from non-MCP entry
 points (Story 10.26 / A5, AC4).
 
-Unlike products / catalog_hygiene, collections has a single by-handle read and
-no by-id twin, so there is no duplicated selection set to factor into a shared
-fragment. test_no_shared_fragment_for_collections pins that explicit decision
-(AC3 — no forced fragment).
+The queries module docstring records why collections defines no shared fragment
+(Story 10.26 / A5, AC3; restated in Story 10.82).
 
 Usage:
   cd ~/shopify-mcp
@@ -19,29 +17,6 @@ Usage:
 from shopify_mcp.shopify.operations import collections as ops
 from shopify_mcp.shopify.queries import collections as q
 from tests.support import FakeClient
-
-# ---------- AC3: collections has no by-id/by-handle pair → no shared fragment ----------
-
-
-def test_no_shared_fragment_for_collections():
-    """No GraphQL fragment is defined in this module.
-
-    Originally (Story 10.26 / A5, AC3) because nothing was duplicated: one
-    by-handle read, no by-id twin. Story 10.82 made that rationale stale —
-    CREATE_COLLECTION and UPDATE_COLLECTION now share a byte-identical
-    selection set — but the conclusion stands on new grounds, recorded in the
-    queries module docstring: four scalars across two mutations is below the
-    threshold where a named fragment repays the indirection.
-    """
-    for query in (
-        q.GET_COLLECTION_BY_HANDLE,
-        q.CREATE_COLLECTION,
-        q.UPDATE_COLLECTION,
-        q.ADD_PRODUCTS_TO_COLLECTION,
-        q.REMOVE_PRODUCTS_FROM_COLLECTION,
-    ):
-        assert "fragment " not in query
-
 
 # ---------- reads ----------
 

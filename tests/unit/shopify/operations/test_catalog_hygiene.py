@@ -3,9 +3,10 @@ Offline unit tests for shopify.operations.catalog_hygiene.
 
 These exercise the operations layer DIRECTLY with a FakeClient — no MCP server,
 no FastMCP import — proving the catalog_hygiene operations are callable from
-non-MCP entry points (Story 10.25 / A5, AC4). They also pin the shared-fragment
-reuse across the by-id / by-handle query pairs (AC3) and cover the dynamic
+non-MCP entry points (Story 10.25 / A5, AC4). They also cover the dynamic
 GraphQL query builders that live in shopify.queries.catalog_hygiene.
+test_admin_schema_contract.py validates the by-id / by-handle query pairs and
+their shared fragments (Story 10.127).
 
 Usage:
   cd ~/shopify-mcp
@@ -18,43 +19,6 @@ import pytest
 from shopify_mcp.shopify.operations import catalog_hygiene as ops
 from shopify_mcp.shopify.queries import catalog_hygiene as q
 from tests.support import FakeClient
-
-# ---------- AC3: shared GraphQL fragments reused across by-id / by-handle -----
-
-
-def test_vendor_fragment_defined_once_and_reused():
-    """GET_PRODUCT_VENDOR and GET_PRODUCT_VENDOR_BY_HANDLE both spread the same
-    vendor fragment instead of duplicating the selection set."""
-    assert "fragment ProductVendorFields on Product" in q.GET_PRODUCT_VENDOR
-    assert "fragment ProductVendorFields on Product" in q.GET_PRODUCT_VENDOR_BY_HANDLE
-    assert "...ProductVendorFields" in q.GET_PRODUCT_VENDOR
-    assert "...ProductVendorFields" in q.GET_PRODUCT_VENDOR_BY_HANDLE
-
-
-def test_pricing_fragment_defined_once_and_reused():
-    # Story 9.29: the by-id and by-handle pricing reads share one selection set.
-    by_id = q.GET_PRODUCT_VARIANTS_FOR_PRICING
-    by_handle = q.GET_PRODUCT_VARIANTS_FOR_PRICING_BY_HANDLE
-    assert "fragment ProductVariantsForPricingFields on Product" in by_id
-    assert "fragment ProductVariantsForPricingFields on Product" in by_handle
-    assert "...ProductVariantsForPricingFields" in by_id
-    assert "...ProductVariantsForPricingFields" in by_handle
-    assert "productByHandle(handle: $handle)" in by_handle
-
-
-def test_type_fragment_defined_once_and_reused():
-    assert "fragment ProductTypeFields on Product" in q.GET_PRODUCT_TYPE
-    assert "fragment ProductTypeFields on Product" in q.GET_PRODUCT_TYPE_BY_HANDLE
-    assert "...ProductTypeFields" in q.GET_PRODUCT_TYPE
-    assert "...ProductTypeFields" in q.GET_PRODUCT_TYPE_BY_HANDLE
-
-
-def test_options_fragment_defined_once_and_reused():
-    assert "fragment ProductOptionsFields on Product" in q.GET_PRODUCT_OPTIONS
-    assert "fragment ProductOptionsFields on Product" in q.GET_PRODUCT_OPTIONS_BY_HANDLE
-    assert "...ProductOptionsFields" in q.GET_PRODUCT_OPTIONS
-    assert "...ProductOptionsFields" in q.GET_PRODUCT_OPTIONS_BY_HANDLE
-
 
 # ---------- read operations (build vars + execute, return raw result) --------
 
