@@ -348,7 +348,8 @@ def test_s1075_joined_and_prefixed_routes_inherit_the_bound() -> None:
 #
 # The whole `field.path: message; …` report is one fenced value, still
 # sanitized first (10.75's rule), and bounded so the fenced string is at most
-# REFLECT_MAX_LEN: the 33 delimiter characters come out of the 300.
+# REFLECT_MAX_LEN: the 33 delimiter characters come out of the 300. The bound
+# and the sanitize-first order are pinned once, in the Story 10.75 section above.
 
 _OPEN, _CLOSE = "<UNTRUSTED-DATA>", "</UNTRUSTED-DATA>"
 
