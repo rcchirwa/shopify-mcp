@@ -4,9 +4,21 @@ Living record of the technical-debt triage for `shopify-mcp`. Newest entry first
 
 Scoring: `Priority = (Impact + Risk) × (6 − Effort)`, each axis 1–5, effort inverted.
 
-**Last full audit:** 2026-04-24. **Last follow-up:** 2026-11-25.
+**Last full audit:** 2026-04-24. **Last follow-up:** 2026-12-19.
 
 ---
+
+## 2026-12-19 — Story 10.130 (audit-env-filelock): audit-env `filelock` (30 CVEs)
+
+[Story 10.130](https://trello.com/c/AMpyaEBo). No SEC id of its own, same as the 2026-10-27 `msgpack` entry below. The `dependency-audit` gate went red on the `requirements-audit.lock` step on `main` (`6921890`). No PR touched a lockfile, so the advisories are new. It was found by the local gate run for Story 10.129.
+
+### Closed
+
+| # | Item | How it closed |
+|---|------|----------------|
+| filelock-4.2.4 | ~~`requirements-audit.lock` (the scanner's own environment) pinned `filelock==4.2.4` (via `cachecontrol`, which pip-audit uses for its HTTP cache) for 30 CVEs (CVE-2026-144334 to CVE-2026-144405). 29 are fixed in 4.3.0 and CVE-2026-144405 in 4.2.12. Not reachable from the server: `filelock` is not in `requirements.lock` or `requirements-dev.lock`, and nothing in `src/` imports it.~~ | Pinned `filelock==4.7.0`, the latest release, in `requirements-audit.lock`. |
+
+The lockfile was regenerated with the `pip-compile` command in its header plus `--upgrade-package filelock` (pip-tools 7.6.1 with `click<8.3`). Only the `filelock` block moved (version and hashes); the header did not change. Both new hashes match PyPI's published sha256 for the wheel and the sdist (neither yanked). `pip-audit --strict` passes on all three lockfiles.
 
 ## 2026-11-25 — Story 10.121 (T-10.120-residuals): a computed `paginate` lookup built with `+` is a discovery problem; the fragment residuals are parked
 
