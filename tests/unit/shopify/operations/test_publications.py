@@ -6,8 +6,9 @@ no FastMCP import — proving the publications operations are callable from non-
 entry points (Story 10.30 / A5, AC4). The two product-publication reads
 (GET_PRODUCT_PUBLICATIONS_BY_ID and GET_PRODUCT_PUBLICATIONS_BY_HANDLE) differ only
 in their root field, so the whole shared Product selection is factored into one
-ProductPublicationsFields fragment both spread (AC3 — the fragment-reuse decision
-is pinned by test_shared_product_publications_fragment_is_reused).
+ProductPublicationsFields fragment both spread (AC3).
+test_admin_schema_contract.py validates every document against the pinned schema,
+so a broken spread fails there (Story 10.129).
 
 Usage:
   cd ~/shopify-mcp
@@ -28,20 +29,6 @@ from shopify_mcp.shopify.operations import publications as ops
 from shopify_mcp.shopify.queries import publications as q
 from tests.support import FakeClient
 from tests.support.graphql_shape import field_names, walk_field
-
-# ---------- AC3: a shared Product selection fragment IS extracted and reused ----
-
-
-def test_shared_product_publications_fragment_is_reused():
-    """The id/title/handle/resourcePublications selection is identical across the
-    by-id and by-handle reads, so it lives in one ProductPublicationsFields
-    fragment that both GET queries spread."""
-    assert "fragment ProductPublicationsFields on Product" in q.PRODUCT_PUBLICATIONS_FIELDS
-    for query in (q.GET_PRODUCT_PUBLICATIONS_BY_ID, q.GET_PRODUCT_PUBLICATIONS_BY_HANDLE):
-        assert "...ProductPublicationsFields" in query
-        # the fragment definition is embedded in the query document it's used in
-        assert q.PRODUCT_PUBLICATIONS_FIELDS.strip() in query
-
 
 # ---------- read_publications (paginated list read) ----------
 
