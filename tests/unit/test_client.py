@@ -654,8 +654,8 @@ def test_transient_shopify_error_is_runtime_error():
     "err",
     [
         # Throttle payloads: each row reaches one accepting branch of _is_throttled.
-        # The code row has no message, and each text row holds more than the bare
-        # word, so a match that is too strict fails here.
+        # The code row has no message. Each text shape has a row with other text
+        # and a row with the exact word, so a match that needs either one fails.
         pytest.param(
             TransportQueryError("t", errors=[{"extensions": {"code": "THROTTLED"}}]),
             id="throttled-code",
@@ -665,12 +665,23 @@ def test_transient_shopify_error_is_runtime_error():
             id="throttled-message",
         ),
         pytest.param(
+            TransportQueryError("t", errors=[{"message": "THROTTLED"}]),
+            id="throttled-message-exact",
+        ),
+        pytest.param(
             TransportQueryError("t", errors="THROTTLED: bucket empty"),
             id="throttled-bare-string",
         ),
         pytest.param(
+            TransportQueryError("t", errors="THROTTLED"), id="throttled-bare-string-exact"
+        ),
+        pytest.param(
             TransportQueryError("t", errors=["THROTTLED by cost"]),
             id="throttled-string-in-list",
+        ),
+        pytest.param(
+            TransportQueryError("t", errors=["THROTTLED"]),
+            id="throttled-string-in-list-exact",
         ),
         pytest.param(TransportServerError("429 Too Many Requests"), id="http-429"),
         pytest.param(TransportServerError("500 Server Error"), id="http-500"),
