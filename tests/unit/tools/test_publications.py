@@ -1900,9 +1900,19 @@ def test_s1068_bad_identifier_pair_is_refused_before_any_network(
     tool_name, kwargs, responses, identifiers, refusal
 ):
     """One rule on all four tools: no channel read, no product query and no
-    mutation, even with confirm=True and a script that would carry the write."""
+    mutation, even with confirm=True."""
     tools, fc = _build(responses)
     assert tools[tool_name](**identifiers, **kwargs) == refusal
+    assert fc.calls == []
+
+
+@pytest.mark.parametrize("tool_name", ["publish_product_to_channels", "set_product_publications"])
+def test_s1068_neither_identifier_is_refused_for_online_store(tool_name):
+    """The table above calls these two tools with Point of Sale only. The
+    refusal must not depend on which channel is named."""
+    tools, fc = _build([])
+    out = tools[tool_name](channel_names=["Online Store"], confirm=True)
+    assert out == "Provide either product_id or handle."
     assert fc.calls == []
 
 

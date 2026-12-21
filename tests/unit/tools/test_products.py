@@ -2926,6 +2926,17 @@ def test_s1068_bad_identifier_pair_is_refused_before_any_network(tool_name, iden
 
 
 @pytest.mark.parametrize("tool_name", _S1068_TOOLS)
+def test_s1068_neither_call_does_not_disarm_the_both_refusal(tool_name):
+    """The two refusals are independent: a "neither" call must not change how
+    the next "both" call on the same client is answered."""
+    tools, fc = _build([_product_read(_S1068_DECOY_ID, "Decoy", "decoy")])
+    assert tools[tool_name]() == "Provide either product_id or handle."
+    out = tools[tool_name](product_id=_S1068_DECOY_ID, handle=_S1068_HANDLE)
+    assert out == "Supply product_id or handle, not both."
+    assert fc.calls == []
+
+
+@pytest.mark.parametrize("tool_name", _S1068_TOOLS)
 @pytest.mark.parametrize("blank", ["", "   ", None])
 def test_s1068_blank_handle_alongside_product_id_is_not_ambiguous(tool_name, blank):
     """A client that fills unused schema fields with a blank value alongside a
