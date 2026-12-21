@@ -2183,13 +2183,6 @@ def test_get_product_by_handle_uses_handle_query():
     assert fc.calls[0][1] == {"handle": "x", "first": 50, "after": None}
 
 
-def test_get_product_requires_id_or_handle():
-    tools, fc = _build([])
-    out = tools["get_product"]()
-    assert out == "Provide either product_id or handle."
-    assert fc.calls == []
-
-
 def test_get_product_not_found():
     tools, fc = _build([{"product": None}])
     out = tools["get_product"](product_id="nope")
@@ -2230,13 +2223,6 @@ def test_get_product_description_by_handle():
     out = tools["get_product_description"](handle="tee")
     assert "Handle: tee" in out
     assert fc.calls[0][0] == GET_PRODUCT_BY_HANDLE
-
-
-def test_get_product_description_requires_id_or_handle():
-    tools, fc = _build([])
-    out = tools["get_product_description"]()
-    assert out == "Provide either product_id or handle."
-    assert fc.calls == []
 
 
 def test_get_product_description_not_found():
@@ -2299,12 +2285,6 @@ def test_get_product_full_by_handle_uses_handle_query():
     out = tools["get_product_full"](handle="x")
     assert "Title: " + fenced("X") in out
     assert fc.calls[0][0] == GET_PRODUCT_FULL_BY_HANDLE
-
-
-def test_get_product_full_requires_id_or_handle():
-    tools, fc = _build([])
-    out = tools["get_product_full"]()
-    assert out == "Provide either product_id or handle."
 
 
 def test_get_product_full_not_found():
@@ -2925,45 +2905,24 @@ _S1068_TOOLS = ["get_product", "get_product_description", "get_product_full"]
 
 
 @pytest.mark.parametrize("tool_name", _S1068_TOOLS)
-def test_s1068_both_identifiers_supplied_is_refused_before_any_network(tool_name):
-    """The ambiguous call must die before a single round-trip."""
-    tools, fc = _build([])
-    out = tools[tool_name](product_id=_S1068_DECOY_ID, handle=_S1068_HANDLE)
-    assert "not both" in out
+@pytest.mark.parametrize(
+    ("identifiers", "refusal"),
+    [
+        pytest.param(
+            {"product_id": _S1068_DECOY_ID, "handle": _S1068_HANDLE},
+            "Supply product_id or handle, not both.",
+            id="both",
+        ),
+        pytest.param({}, "Provide either product_id or handle.", id="neither"),
+    ],
+)
+def test_s1068_bad_identifier_pair_is_refused_before_any_network(tool_name, identifiers, refusal):
+    """Both halves of the rule come back as a plain string (no raise, no
+    `Error:` prefix) and cost zero network calls. The decoy read is scripted so
+    that the old `product_id`-wins precedence would return the wrong product."""
+    tools, fc = _build([_product_read(_S1068_DECOY_ID, "Decoy", "decoy")])
+    assert tools[tool_name](**identifiers) == refusal
     assert fc.calls == []
-
-
-@pytest.mark.parametrize("tool_name", _S1068_TOOLS)
-def test_s1068_both_supplied_never_reads_the_product_id_twin(tool_name):
-    """The specific outcome: `product_id`-wins returned the decoy product's
-    data while the caller's handle was discarded. Prove that GID is never
-    addressed."""
-    tools, fc = _build([])
-    tools[tool_name](product_id=_S1068_DECOY_ID, handle=_S1068_HANDLE)
-    assert _S1068_DECOY_GID not in str(fc.calls)
-
-
-@pytest.mark.parametrize("tool_name", _S1068_TOOLS)
-def test_s1068_refusal_is_returned_as_a_string_not_raised(tool_name):
-    """Every tool renders the refusal through its own error path, so an MCP
-    caller gets a readable message rather than a transport-level exception."""
-    tools, _ = _build([])
-    out = tools[tool_name](product_id=_S1068_DECOY_ID, handle=_S1068_HANDLE)
-    assert isinstance(out, str)
-    assert out == "Supply product_id or handle, not both."
-
-
-@pytest.mark.parametrize("tool_name", _S1068_TOOLS)
-def test_s1068_both_halves_of_the_rule_are_shaped_alike(tool_name):
-    """The two halves of one caller mistake should not arrive in two different
-    shapes — a review pass caught the both-supplied case carrying an `Error:`
-    prefix its neither-supplied sibling does not."""
-    tools, _ = _build([])
-    neither = tools[tool_name]()
-    both = tools[tool_name](product_id=_S1068_DECOY_ID, handle=_S1068_HANDLE)
-    assert neither == "Provide either product_id or handle."
-    assert both == "Supply product_id or handle, not both."
-    assert not both.startswith("Error:")
 
 
 @pytest.mark.parametrize("tool_name", _S1068_TOOLS)
@@ -2977,15 +2936,6 @@ def test_s1068_blank_handle_alongside_product_id_is_not_ambiguous(tool_name, bla
     out = tools[tool_name](product_id=_S1068_DECOY_ID, handle=blank)
     assert "not both" not in out
     assert fc.calls[0][1]["id"] == _S1068_DECOY_GID
-
-
-@pytest.mark.parametrize("tool_name", _S1068_TOOLS)
-def test_s1068_neither_identifier_message_is_unchanged(tool_name):
-    """Regression guard: tightening the both-supplied case must not disturb
-    the neither-supplied message these tools have always returned."""
-    tools, fc = _build([])
-    assert tools[tool_name]() == "Provide either product_id or handle."
-    assert fc.calls == []
 
 
 def test_s1068_product_id_alone_still_resolves_by_id():
