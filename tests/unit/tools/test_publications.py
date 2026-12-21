@@ -316,12 +316,6 @@ def test_get_product_publications_by_handle_uses_handle_query():
     assert fc.responses == []
 
 
-def test_get_product_publications_requires_id_or_handle():
-    tools, fc = _build([])
-    out = tools["get_product_publications"]()
-    assert "Provide either product_id or handle" in out
-
-
 def test_get_product_publications_not_found():
     tools, fc = _build([_channels_response(), {"product": None}])
     out = tools["get_product_publications"](product_id="123")
@@ -936,17 +930,7 @@ def test_get_product_publications_caps_oversized_exception():
     assert "Z" * (REFLECT_MAX_LEN + 1) not in out
 
 
-# ---------- publish_product_to_channels: missing identifier + exception paths ----------
-
-
-def test_publish_requires_product_id_or_handle():
-    tools, fc = _build([])
-    out = tools["publish_product_to_channels"](
-        channel_names=["Online Store"],
-        confirm=True,
-    )
-    assert out == "Provide either product_id or handle."
-    assert fc.calls == []
+# ---------- publish_product_to_channels: exception paths ----------
 
 
 def test_publish_channel_resolve_exception_surfaces_hint():
@@ -1011,16 +995,6 @@ def test_publish_mutation_exception_surfaces_hint():
 
 
 # ---------- unpublish_product_from_channels: gap branches ----------
-
-
-def test_unpublish_requires_product_id_or_handle():
-    tools, fc = _build([])
-    out = tools["unpublish_product_from_channels"](
-        channel_names=["Online Store"],
-        confirm=True,
-    )
-    assert out == "Provide either product_id or handle."
-    assert fc.calls == []
 
 
 def test_unpublish_channel_resolve_exception_surfaces_hint():
@@ -1167,16 +1141,6 @@ def test_unpublish_confirmed_failed_block_rendered_when_unknown_channel():
 
 
 # ---------- set_product_publications: gap branches ----------
-
-
-def test_set_requires_product_id_or_handle():
-    tools, fc = _build([])
-    out = tools["set_product_publications"](
-        channel_names=["Online Store"],
-        confirm=True,
-    )
-    assert out == "Provide either product_id or handle."
-    assert fc.calls == []
 
 
 def test_set_channel_resolve_exception_surfaces_hint():
@@ -1880,10 +1844,6 @@ def test_force_refresh_on_name_miss_bypasses_warm_cross_call_cache():
 # Three of them are writes, so that precedence could publish or unpublish the
 # WRONG product. The fixture names two different products deliberately:
 # `_S1068_DECOY_ID` is one product's legacy id, `_S1068_HANDLE` another's handle.
-#
-# Note these tools load the sales-channel list before resolving the product, so
-# "before any network call" is asserted precisely: no product query and no
-# mutation fire — the channels read that legitimately precedes them is allowed.
 _S1068_DECOY_ID = "111"
 _S1068_DECOY_GID = f"gid://shopify/Product/{_S1068_DECOY_ID}"
 _S1068_HANDLE = "some-other-product"
@@ -1923,50 +1883,36 @@ _S1068_BOTH_SUPPLIED_CALLS = [
     ),
 ]
 
-_S1068_WRITE_CALLS = [c for c in _S1068_BOTH_SUPPLIED_CALLS if c[0] != "get_product_publications"]
 
-_S1068_PRODUCT_QUERIES = (
-    GET_PRODUCT_PUBLICATIONS_BY_HANDLE,
-    publications.GET_PRODUCT_PUBLICATIONS_BY_ID,
+@pytest.mark.parametrize(("tool_name", "kwargs", "responses"), _S1068_BOTH_SUPPLIED_CALLS)
+@pytest.mark.parametrize(
+    ("identifiers", "refusal"),
+    [
+        pytest.param(
+            {"product_id": _S1068_DECOY_ID, "handle": _S1068_HANDLE},
+            "Supply product_id or handle, not both.",
+            id="both",
+        ),
+        pytest.param({}, "Provide either product_id or handle.", id="neither"),
+    ],
 )
-
-
-@pytest.mark.parametrize(("tool_name", "kwargs", "responses"), _S1068_BOTH_SUPPLIED_CALLS)
-def test_s1068_both_identifiers_supplied_is_refused(tool_name, kwargs, responses):
-    """One rule across the repo — the ambiguous pair is rejected rather than
-    resolved by `product_id` with the handle silently dropped."""
-    tools, _fc = _build(responses)
-    out = tools[tool_name](product_id=_S1068_DECOY_ID, handle=_S1068_HANDLE, **kwargs)
-    assert "not both" in out
-
-
-@pytest.mark.parametrize(("tool_name", "kwargs", "responses"), _S1068_BOTH_SUPPLIED_CALLS)
-def test_s1068_both_supplied_never_queries_a_product(tool_name, kwargs, responses):
-    """No product is read at all — in particular not the decoy the old
-    `product_id`-wins precedence would have resolved."""
+def test_s1068_bad_identifier_pair_is_refused_before_any_network(
+    tool_name, kwargs, responses, identifiers, refusal
+):
+    """One rule on all four tools: no channel read, no product query and no
+    mutation, even with confirm=True."""
     tools, fc = _build(responses)
-    tools[tool_name](product_id=_S1068_DECOY_ID, handle=_S1068_HANDLE, **kwargs)
-    assert not [q for q, _v in fc.calls if q in _S1068_PRODUCT_QUERIES]
-    assert _S1068_DECOY_GID not in str(fc.calls)
+    assert tools[tool_name](**identifiers, **kwargs) == refusal
+    assert fc.calls == []
 
 
-@pytest.mark.parametrize(("tool_name", "kwargs", "responses"), _S1068_WRITE_CALLS)
-def test_s1068_both_supplied_fires_no_mutation(tool_name, kwargs, responses):
-    """The three publication writes are the reason this matters: prove the
-    refusal lands before publishablePublish / publishableUnpublish, even with
-    confirm=True and a response script that would have carried the mutation
-    through."""
-    tools, fc = _build(responses)
-    tools[tool_name](product_id=_S1068_DECOY_ID, handle=_S1068_HANDLE, **kwargs)
-    assert not [q for q, _v in fc.calls if q in (PUBLISHABLE_PUBLISH, PUBLISHABLE_UNPUBLISH)]
-
-
-@pytest.mark.parametrize(("tool_name", "kwargs", "responses"), _S1068_BOTH_SUPPLIED_CALLS)
-def test_s1068_neither_identifier_message_is_unchanged(tool_name, kwargs, responses):
-    """Regression guard: the neither-supplied path keeps its original message
-    and still short-circuits before the channel read."""
-    tools, fc = _build(responses)
-    assert tools[tool_name](**kwargs) == "Provide either product_id or handle."
+@pytest.mark.parametrize("tool_name", ["publish_product_to_channels", "set_product_publications"])
+def test_s1068_neither_identifier_is_refused_for_online_store(tool_name):
+    """The table above calls these two tools with Point of Sale only. The
+    refusal must not depend on which channel is named."""
+    tools, fc = _build([])
+    out = tools[tool_name](channel_names=["Online Store"], confirm=True)
+    assert out == "Provide either product_id or handle."
     assert fc.calls == []
 
 
