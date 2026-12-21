@@ -549,22 +549,6 @@ def deterministic_jitter(monkeypatch):
 # ===========================================================================
 
 
-def test_is_throttled_dict_with_extensions_code():
-    assert _is_throttled([{"extensions": {"code": "THROTTLED"}}]) is True
-
-
-def test_is_throttled_dict_with_message_substring():
-    assert _is_throttled([{"message": "Request was THROTTLED by cost"}]) is True
-
-
-def test_is_throttled_bare_string():
-    assert _is_throttled("THROTTLED: bucket empty") is True
-
-
-def test_is_throttled_string_in_list():
-    assert _is_throttled(["THROTTLED"]) is True
-
-
 def test_is_throttled_none_returns_false():
     assert _is_throttled(None) is False
 
@@ -591,11 +575,6 @@ def test_is_throttled_list_with_non_dict_non_str_item():
 # ===========================================================================
 # _is_retryable_http helper
 # ===========================================================================
-
-
-@pytest.mark.parametrize("status", [429, 500, 502, 503, 504])
-def test_is_retryable_http_retryable_statuses(status):
-    assert _is_retryable_http(TransportServerError(f"{status} Server Error")) is True
 
 
 @pytest.mark.parametrize("status", [400, 401, 403, 404])
@@ -671,47 +650,47 @@ def test_transient_shopify_error_is_runtime_error():
 # ===========================================================================
 
 
-def test_execute_retries_throttled_dict_error_then_succeeds(no_sleep):
-    throttled_err = TransportQueryError(
-        "throttled", errors=[{"extensions": {"code": "THROTTLED"}, "message": "Throttled"}]
-    )
-    client = _make_scripted([throttled_err, {"products": {}}])
-    result = client.execute("{ products { nodes { id } } }")
-    assert result == {"products": {}}
-    assert len(no_sleep) == 1
-
-
-def test_execute_retries_throttled_string_in_message_then_succeeds(no_sleep):
-    throttled_err = TransportQueryError("t", errors=[{"message": "THROTTLED by cost bucket"}])
-    client = _make_scripted([throttled_err, {"ok": 1}])
-    assert client.execute("{ __typename }") == {"ok": 1}
-    assert len(no_sleep) == 1
-
-
-def test_execute_retries_throttled_bare_string_errors(no_sleep):
-    throttled_err = TransportQueryError("t", errors="THROTTLED")
-    client = _make_scripted([throttled_err, {"ok": 1}])
-    assert client.execute("{ __typename }") == {"ok": 1}
-    assert len(no_sleep) == 1
-
-
-def test_execute_retries_on_429_then_succeeds(no_sleep):
-    err = TransportServerError("429 Too Many Requests")
-    client = _make_scripted([err, {"ok": 1}])
-    assert client.execute("{ __typename }") == {"ok": 1}
-    assert len(no_sleep) == 1
-
-
-def test_execute_retries_on_503_then_succeeds(no_sleep):
-    err = TransportServerError("503 Service Unavailable")
-    client = _make_scripted([err, {"ok": 1}])
-    assert client.execute("{ __typename }") == {"ok": 1}
-    assert len(no_sleep) == 1
-
-
-@pytest.mark.parametrize("status", [500, 502, 504])
-def test_execute_retries_on_5xx_statuses(status, no_sleep):
-    err = TransportServerError(f"{status} Server Error")
+@pytest.mark.parametrize(
+    "err",
+    [
+        # Throttle payloads: each row reaches one accepting branch of _is_throttled.
+        # The code row has no message. Each text shape has a row with other text
+        # and a row with the exact word, so a match that needs either one fails.
+        pytest.param(
+            TransportQueryError("t", errors=[{"extensions": {"code": "THROTTLED"}}]),
+            id="throttled-code",
+        ),
+        pytest.param(
+            TransportQueryError("t", errors=[{"message": "Request was THROTTLED by cost"}]),
+            id="throttled-message",
+        ),
+        pytest.param(
+            TransportQueryError("t", errors=[{"message": "THROTTLED"}]),
+            id="throttled-message-exact",
+        ),
+        pytest.param(
+            TransportQueryError("t", errors="THROTTLED: bucket empty"),
+            id="throttled-bare-string",
+        ),
+        pytest.param(
+            TransportQueryError("t", errors="THROTTLED"), id="throttled-bare-string-exact"
+        ),
+        pytest.param(
+            TransportQueryError("t", errors=["THROTTLED by cost"]),
+            id="throttled-string-in-list",
+        ),
+        pytest.param(
+            TransportQueryError("t", errors=["THROTTLED"]),
+            id="throttled-string-in-list-exact",
+        ),
+        pytest.param(TransportServerError("429 Too Many Requests"), id="http-429"),
+        pytest.param(TransportServerError("500 Server Error"), id="http-500"),
+        pytest.param(TransportServerError("502 Server Error"), id="http-502"),
+        pytest.param(TransportServerError("503 Service Unavailable"), id="http-503"),
+        pytest.param(TransportServerError("504 Server Error"), id="http-504"),
+    ],
+)
+def test_execute_retries_transient_error_then_succeeds(err, no_sleep):
     client = _make_scripted([err, {"ok": 1}])
     assert client.execute("{ __typename }") == {"ok": 1}
     assert len(no_sleep) == 1
