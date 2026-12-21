@@ -8,7 +8,9 @@ entry points (Story 10.30 / A5, AC4). The two product-publication reads
 in their root field, so the whole shared Product selection is factored into one
 ProductPublicationsFields fragment both spread (AC3).
 test_admin_schema_contract.py validates every document against the pinned schema,
-so a broken spread fails there (Story 10.129).
+so a broken spread fails there. A valid query that drops a field does not, so
+test_product_reads_select_the_fields_the_tools_consume checks what each read
+selects (Story 10.129).
 
 Usage:
   cd ~/shopify-mcp
@@ -28,7 +30,7 @@ from shopify_mcp.client import (
 from shopify_mcp.shopify.operations import publications as ops
 from shopify_mcp.shopify.queries import publications as q
 from tests.support import FakeClient
-from tests.support.graphql_shape import field_names, walk_field
+from tests.support.graphql_shape import expand_walked_spreads, field_names, walk_field
 
 # ---------- read_publications (paginated list read) ----------
 
@@ -512,6 +514,32 @@ def test_product_publications_fragment_reads_v1_resource_publications():
     assert {a.name.value for a in connection.arguments} == {"first", "after"}
     names = {s.name.value for s in fragment.selection_set.selections}
     assert "resourcePublicationsV2" not in names
+
+
+@pytest.mark.parametrize(
+    ("query", "root"),
+    [
+        (q.GET_PRODUCT_PUBLICATIONS_BY_ID, "product"),
+        (q.GET_PRODUCT_PUBLICATIONS_BY_HANDLE, "productByHandle"),
+    ],
+    ids=["by_id", "by_handle"],
+)
+def test_product_reads_select_the_fields_the_tools_consume(query, root):
+    """Story 10.129: check what each query selects, not only the shared fragment.
+
+    A read that stops using the fragment and drops a field is still a valid
+    document, so the schema contract passes. The spread is expanded first, so
+    the test does not depend on how the query is laid out."""
+    selections = expand_walked_spreads(query, [root, "resourcePublications"], root)
+    product = walk_field(selections, [root], root)
+    assert {"id", "title", "handle", "status"} <= field_names(product.selection_set, root)
+
+    connection = walk_field(product.selection_set, ["resourcePublications"], root)
+    assert {a.name.value for a in connection.arguments} == {"first", "after"}
+    nodes = walk_field(connection.selection_set, ["nodes"], root)
+    assert {"publishDate", "isPublished"} <= field_names(nodes.selection_set, "nodes")
+    publication = walk_field(nodes.selection_set, ["publication"], root)
+    assert {"id", "name"} <= field_names(publication.selection_set, "publication")
 
 
 def test_assigned_publications_query_reads_v2_including_unpublished_records():
