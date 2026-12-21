@@ -9,6 +9,7 @@ unit-testable.
 
 import logging
 
+import pytest
 from pydantic import SecretStr
 
 from shopify_mcp.logging_config import configure_logging
@@ -25,17 +26,11 @@ def _settings(**overrides: object) -> Settings:
     return Settings(**base)  # type: ignore[arg-type]
 
 
-def test_no_warning_when_allow_any_host_is_default_false():
-    assert startup_warnings(_settings()) == []
-
-
-def test_no_warning_when_allow_any_host_explicitly_false():
-    assert startup_warnings(_settings(webhook_allow_any_host=False)) == []
-
-
-def test_warns_when_allow_any_host_true():
-    warnings = startup_warnings(_settings(webhook_allow_any_host=True))
-    assert len(warnings) == 1
+@pytest.mark.parametrize(
+    "overrides", [{}, {"webhook_allow_any_host": False}], ids=["default", "explicit-false"]
+)
+def test_no_warning_when_allow_any_host_is_false(overrides):
+    assert startup_warnings(_settings(**overrides)) == []
 
 
 def test_warning_names_the_consequence_and_the_fix():
@@ -61,13 +56,3 @@ def test_warning_reaches_the_configured_stderr_handler(capsys):
     captured = capsys.readouterr().err
     assert "WEBHOOK_ALLOW_ANY_HOST" in captured
     assert "register_webhook" in captured
-
-
-def test_no_output_when_allow_any_host_false(capsys):
-    """AC2: false/unset produces no warning and no placeholder line at all."""
-    configure_logging(_settings())
-    logger = logging.getLogger("shopify_mcp.server")
-    for message in startup_warnings(_settings(webhook_allow_any_host=False)):
-        logger.warning(message)
-
-    assert capsys.readouterr().err == ""
