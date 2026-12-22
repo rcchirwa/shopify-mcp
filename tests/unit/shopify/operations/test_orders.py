@@ -7,8 +7,9 @@ points (Story 10.29 / A5, AC4). The two reads (GET_ORDERS and GET_ORDER_BY_ID)
 share the order-node core selection, so it is factored into one OrderCoreFields
 fragment both spread (AC3). test_admin_schema_contract.py validates every
 document against the pinned schema, so a broken spread or a removed field such as
-referringSite fails there (Story 10.127). orders is a read-only domain — no
-mutations.
+referringSite fails there (Story 10.127). A valid query that drops a field
+passes it, so test_order_reads_select_the_fields_the_tools_consume checks what
+each read selects (Story 10.131). orders is a read-only domain — no mutations.
 
 Usage:
   cd ~/shopify-mcp
@@ -16,10 +17,35 @@ Usage:
   pytest tests/unit/shopify/operations/test_orders.py -v
 """
 
+import pytest
+
 from shopify_mcp.shopify.operations import orders as ops
 from shopify_mcp.shopify.queries import orders as q
 from tests.support import FakeClient
-from tests.support.graphql_shape import field_names, walk_field
+from tests.support.graphql_shape import expand_walked_spreads, field_names, walk_field
+
+# ---------- Story 10.131: each read selects the fields the tools consume --------
+
+
+@pytest.mark.parametrize(
+    ("query", "path"),
+    [
+        (q.GET_ORDERS, ["orders", "nodes"]),
+        (q.GET_ORDER_BY_ID, ["order"]),
+    ],
+    ids=["list", "by_id"],
+)
+def test_order_reads_select_the_fields_the_tools_consume(query, path):
+    """The spread is expanded first, so the test does not depend on how the
+    query is laid out."""
+    where = ".".join(path)
+    order = walk_field(expand_walked_spreads(query, path, where), path, where)
+    assert {"id", "name", "createdAt", "totalPriceSet"} <= field_names(order.selection_set, where)
+    total = walk_field(order.selection_set, ["totalPriceSet"], where)
+    assert "shopMoney" in field_names(total.selection_set, "totalPriceSet")
+    money = walk_field(total.selection_set, ["shopMoney"], where)
+    assert "amount" in field_names(money.selection_set, "shopMoney")
+
 
 # ---------- Story 9.12: traffic source comes from customerJourneySummary ------
 

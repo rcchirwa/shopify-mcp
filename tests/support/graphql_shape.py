@@ -123,6 +123,14 @@ SPREAD_PARENT_TYPES: dict[tuple[str, str], str] = {
     (ROOT_TYPE, "product"): "Product",
     (ROOT_TYPE, "productByHandle"): "Product",
     (ROOT_TYPE, "order"): "Order",
+    (ROOT_TYPE, "orders"): "OrderConnection",
+    ("OrderConnection", "nodes"): "Order",
+    ("Product", "variants"): "ProductVariantConnection",
+    ("ProductVariantConnection", "nodes"): "ProductVariant",
+    ("ProductVariant", "inventoryItem"): "InventoryItem",
+    (ROOT_TYPE, "inventoryItem"): "InventoryItem",
+    ("InventoryItem", "inventoryLevels"): "InventoryLevelConnection",
+    ("InventoryLevelConnection", "nodes"): "InventoryLevel",
 }
 
 
