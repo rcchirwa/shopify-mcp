@@ -24,7 +24,8 @@ from tests.support import FakeClient
 from tests.support.graphql_shape import expand_walked_spreads, field_names, walk_field
 
 # ---------- Story 10.131: each read selects the fields the tools consume --------
-# The spread is expanded first, so no test depends on how the query is laid out.
+# The spread at the read's root is expanded first, so each test passes with the
+# fragment spread there or written in place.
 # The vendor, type and options reads also select the product `title`. No code
 # reads it, so no test asserts it.
 

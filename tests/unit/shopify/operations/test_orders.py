@@ -8,8 +8,9 @@ share the order-node core selection, so it is factored into one OrderCoreFields
 fragment both spread (AC3). test_admin_schema_contract.py validates every
 document against the pinned schema, so a broken spread or a removed field such as
 referringSite fails there (Story 10.127). A valid query that drops a field
-passes it, so test_order_reads_select_the_fields_the_tools_consume checks what
-each read selects (Story 10.131). orders is a read-only domain — no mutations.
+passes it, so test_order_reads_select_the_shared_fields_the_tools_consume checks
+the OrderCoreFields fields of each read (Story 10.131). It does not check the
+fields that only one read selects. orders is a read-only domain — no mutations.
 
 Usage:
   cd ~/shopify-mcp
@@ -24,7 +25,7 @@ from shopify_mcp.shopify.queries import orders as q
 from tests.support import FakeClient
 from tests.support.graphql_shape import expand_walked_spreads, field_names, walk_field
 
-# ---------- Story 10.131: each read selects the fields the tools consume --------
+# ---------- Story 10.131: each read selects the shared fields -------------------
 
 
 @pytest.mark.parametrize(
@@ -35,9 +36,9 @@ from tests.support.graphql_shape import expand_walked_spreads, field_names, walk
     ],
     ids=["list", "by_id"],
 )
-def test_order_reads_select_the_fields_the_tools_consume(query, path):
-    """The spread is expanded first, so the test does not depend on how the
-    query is laid out."""
+def test_order_reads_select_the_shared_fields_the_tools_consume(query, path):
+    """The spread on the order is expanded first, so the test passes with the
+    fragment spread there or written in place."""
     where = ".".join(path)
     order = walk_field(expand_walked_spreads(query, path, where), path, where)
     assert {"id", "name", "createdAt", "totalPriceSet"} <= field_names(order.selection_set, where)

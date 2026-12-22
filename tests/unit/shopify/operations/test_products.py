@@ -39,7 +39,8 @@ def test_read_ops_require_a_discriminator(op):
 
 
 # ---------- Story 10.131: each read selects the fields the tools consume --------
-# The spread is expanded first, so no test depends on how the query is laid out.
+# The spread at the read's root is expanded first, so each test passes with the
+# fragment spread there or written in place.
 
 
 @pytest.mark.parametrize(
