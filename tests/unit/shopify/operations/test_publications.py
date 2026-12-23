@@ -565,6 +565,9 @@ def test_assigned_publications_query_reads_v2_including_unpublished_records():
     nodes = walk_field(connection.selection_set, ["nodes"])
     node_names = field_names(nodes.selection_set, "nodes")
     assert {"publication", "publishDate", "isPublished"} <= node_names
+    # Story 10.131: the channel match reads the id, and the channel list the name.
+    publication = walk_field(nodes.selection_set, ["publication"])
+    assert {"id", "name"} <= field_names(publication.selection_set, "publication")
 
 
 def test_collection_publications_query_parses_and_has_the_shape_paginate_walks():

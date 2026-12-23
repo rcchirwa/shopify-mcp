@@ -3,8 +3,10 @@ Offline unit tests for shopify.operations.products.
 
 These exercise the operations layer DIRECTLY with a FakeClient — no MCP server,
 no FastMCP import — proving the operations are callable from non-MCP entry
-points (Story 10.23 / A5, AC4). They also pin the shared-fragment reuse across
-the by-id and by-handle product queries (AC3).
+points (Story 10.23 / A5, AC4). test_admin_schema_contract.py validates the
+by-id / by-handle documents (Story 10.127). A valid query that drops a field
+passes it, so the test_*_reads_select_* tests check what each read selects
+(Story 10.131).
 
 Usage:
   cd ~/shopify-mcp
@@ -20,7 +22,7 @@ import pytest
 from shopify_mcp.shopify.operations import products as ops
 from shopify_mcp.shopify.queries import products as q
 from tests.support import FakeClient, collection_products_page, products_page
-from tests.support.graphql_shape import field_names, walk_field
+from tests.support.graphql_shape import expand_walked_spreads, field_names, walk_field
 
 # ---------- discriminator guard (non-MCP callers must pass id or handle) ----------
 
@@ -34,6 +36,67 @@ def test_read_ops_require_a_discriminator(op):
     with pytest.raises(ValueError, match="provide either product_id or handle"):
         op(fc)
     assert fc.calls == [], "guard must raise before issuing any query"
+
+
+# ---------- Story 10.131: each read selects the fields the tools consume --------
+# The spread at the read's root is expanded first, so each test passes with the
+# fragment spread there or written in place.
+
+
+@pytest.mark.parametrize(
+    ("query", "root"),
+    [
+        (q.GET_PRODUCT_BY_ID, "product"),
+        (q.GET_PRODUCT_BY_HANDLE, "productByHandle"),
+    ],
+    ids=["by_id", "by_handle"],
+)
+def test_core_reads_select_the_fields_the_tools_consume(query, root):
+    selections = expand_walked_spreads(query, [root], root)
+    product = walk_field(selections, [root], root)
+    assert {"id", "title", "handle", "status", "bodyHtml", "variants"} <= field_names(
+        product.selection_set, root
+    )
+    nodes = walk_field(product.selection_set, ["variants", "nodes"], root)
+    assert {"id", "title", "sku"} <= field_names(nodes.selection_set, "nodes")
+
+
+@pytest.mark.parametrize(
+    ("query", "root"),
+    [
+        (q.GET_PRODUCT_FULL_BY_ID, "product"),
+        (q.GET_PRODUCT_FULL_BY_HANDLE, "productByHandle"),
+    ],
+    ids=["by_id", "by_handle"],
+)
+def test_full_reads_select_the_fields_the_tools_consume(query, root):
+    selections = expand_walked_spreads(query, [root], root)
+    product = walk_field(selections, [root], root)
+    assert {
+        "id",
+        "title",
+        "handle",
+        "status",
+        "bodyHtml",
+        "tags",
+        "productType",
+        "vendor",
+        "seo",
+        "category",
+        "options",
+        "variants",
+    } <= field_names(product.selection_set, root)
+
+    seo = walk_field(product.selection_set, ["seo"], root)
+    assert {"title", "description"} <= field_names(seo.selection_set, "seo")
+    category = walk_field(product.selection_set, ["category"], root)
+    assert {"id", "name", "fullName"} <= field_names(category.selection_set, "category")
+    options = walk_field(product.selection_set, ["options"], root)
+    assert {"id", "name", "optionValues"} <= field_names(options.selection_set, "options")
+    values = walk_field(options.selection_set, ["optionValues"], root)
+    assert {"id", "name"} <= field_names(values.selection_set, "optionValues")
+    nodes = walk_field(product.selection_set, ["variants", "nodes"], root)
+    assert {"id", "title", "sku"} <= field_names(nodes.selection_set, "nodes")
 
 
 # ---------- read operations ----------

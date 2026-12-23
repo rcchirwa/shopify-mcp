@@ -7,7 +7,10 @@ entry points (Story 10.28 / A5, AC4). The two reads (GET_PRODUCT_INVENTORY and
 GET_INVENTORY_ITEM) share the 2024-07+ inventory-level quantities selection, so
 it is factored into one InventoryLevelQuantities fragment both spread (AC3).
 test_admin_schema_contract.py validates every document against the pinned schema,
-so a broken spread fails there (Story 10.127).
+so a broken spread fails there (Story 10.127). A valid query that drops a field
+passes it, so test_inventory_reads_select_the_quantities_the_tools_consume checks
+the quantities selection of each read (Story 10.131). It does not check the other
+fields.
 
 Usage:
   cd ~/shopify-mcp
@@ -15,11 +18,40 @@ Usage:
   pytest tests/unit/shopify/operations/test_inventory.py -v
 """
 
+import pytest
 from graphql import FieldNode, FragmentDefinitionNode, ListValueNode, StringValueNode, parse
 
 from shopify_mcp.shopify.operations import inventory as ops
 from shopify_mcp.shopify.queries import inventory as q
 from tests.support import FakeClient
+from tests.support.graphql_shape import expand_walked_spreads, field_names, walk_field
+
+# ---------- Story 10.131: each read selects the quantities ----------------------
+
+
+@pytest.mark.parametrize(
+    ("query", "path"),
+    [
+        (
+            q.GET_PRODUCT_INVENTORY,
+            ["product", "variants", "nodes", "inventoryItem", "inventoryLevels", "nodes"],
+        ),
+        (q.GET_INVENTORY_ITEM, ["inventoryItem", "inventoryLevels", "nodes"]),
+    ],
+    ids=["by_product", "by_item"],
+)
+def test_inventory_reads_select_the_quantities_the_tools_consume(query, path):
+    """The spread on the level is expanded first, so the test passes with the
+    fragment spread there or written in place."""
+    where = ".".join(path)
+    levels = walk_field(expand_walked_spreads(query, path, where), path, where)
+    quantities = walk_field(levels.selection_set, ["quantities"], where)
+    assert {"name", "quantity"} <= field_names(quantities.selection_set, "quantities")
+    (arg,) = quantities.arguments
+    assert arg.name.value == "names" and isinstance(arg.value, ListValueNode)
+    names = {v.value for v in arg.value.values if isinstance(v, StringValueNode)}
+    assert {"available", "on_hand", "committed"} <= names
+
 
 # ---------- Story 10.111: the shared fragment reads on-hand and committed ----
 

@@ -6,7 +6,9 @@ no FastMCP import — proving the catalog_hygiene operations are callable from
 non-MCP entry points (Story 10.25 / A5, AC4). They also cover the dynamic
 GraphQL query builders that live in shopify.queries.catalog_hygiene.
 test_admin_schema_contract.py validates the by-id / by-handle query pairs and
-their shared fragments (Story 10.127).
+their shared fragments (Story 10.127). A valid query that drops a field passes
+it, so the test_*_reads_select_* tests check what each read selects (Story
+10.131).
 
 Usage:
   cd ~/shopify-mcp
@@ -19,6 +21,86 @@ import pytest
 from shopify_mcp.shopify.operations import catalog_hygiene as ops
 from shopify_mcp.shopify.queries import catalog_hygiene as q
 from tests.support import FakeClient
+from tests.support.graphql_shape import expand_walked_spreads, field_names, walk_field
+
+# ---------- Story 10.131: each read selects the fields the tools consume --------
+# The spread at the read's root is expanded first, so each test passes with the
+# fragment spread there or written in place.
+# The vendor, type and options reads also select the product `title`. No code
+# reads it, so no test asserts it.
+
+
+@pytest.mark.parametrize(
+    ("query", "root"),
+    [
+        (q.GET_PRODUCT_VENDOR, "product"),
+        (q.GET_PRODUCT_VENDOR_BY_HANDLE, "productByHandle"),
+    ],
+    ids=["by_id", "by_handle"],
+)
+def test_vendor_reads_select_the_fields_the_tools_consume(query, root):
+    selections = expand_walked_spreads(query, [root], root)
+    product = walk_field(selections, [root], root)
+    assert {"id", "vendor"} <= field_names(product.selection_set, root)
+
+
+@pytest.mark.parametrize(
+    ("query", "root"),
+    [
+        (q.GET_PRODUCT_TYPE, "product"),
+        (q.GET_PRODUCT_TYPE_BY_HANDLE, "productByHandle"),
+    ],
+    ids=["by_id", "by_handle"],
+)
+def test_type_reads_select_the_fields_the_tools_consume(query, root):
+    selections = expand_walked_spreads(query, [root], root)
+    product = walk_field(selections, [root], root)
+    assert {"id", "productType"} <= field_names(product.selection_set, root)
+
+
+@pytest.mark.parametrize(
+    ("query", "root"),
+    [
+        (q.GET_PRODUCT_VARIANTS_FOR_PRICING, "product"),
+        (q.GET_PRODUCT_VARIANTS_FOR_PRICING_BY_HANDLE, "productByHandle"),
+    ],
+    ids=["by_id", "by_handle"],
+)
+def test_pricing_reads_select_the_fields_the_tools_consume(query, root):
+    selections = expand_walked_spreads(query, [root], root)
+    product = walk_field(selections, [root], root)
+    assert {"id", "title", "variants"} <= field_names(product.selection_set, root)
+
+    nodes = walk_field(product.selection_set, ["variants", "nodes"], root)
+    assert {"id", "sku", "price", "compareAtPrice"} <= field_names(nodes.selection_set, "nodes")
+
+
+@pytest.mark.parametrize(
+    ("query", "root"),
+    [
+        (q.GET_PRODUCT_OPTIONS, "product"),
+        (q.GET_PRODUCT_OPTIONS_BY_HANDLE, "productByHandle"),
+    ],
+    ids=["by_id", "by_handle"],
+)
+def test_options_reads_select_the_fields_the_tools_consume(query, root):
+    selections = expand_walked_spreads(query, [root], root)
+    product = walk_field(selections, [root], root)
+    assert {"id", "options", "variants"} <= field_names(product.selection_set, root)
+
+    options = walk_field(product.selection_set, ["options"], root)
+    assert {"id", "name", "optionValues"} <= field_names(options.selection_set, "options")
+    values = walk_field(options.selection_set, ["optionValues"], root)
+    assert {"id", "name"} <= field_names(values.selection_set, "optionValues")
+
+    variants = walk_field(product.selection_set, ["variants"], root)
+    page_info = walk_field(variants.selection_set, ["pageInfo"], root)
+    assert "hasNextPage" in field_names(page_info.selection_set, "pageInfo")
+    nodes = walk_field(variants.selection_set, ["nodes"], root)
+    assert {"id", "title", "selectedOptions"} <= field_names(nodes.selection_set, "nodes")
+    selected = walk_field(nodes.selection_set, ["selectedOptions"], root)
+    assert {"name", "value"} <= field_names(selected.selection_set, "selectedOptions")
+
 
 # ---------- read operations (build vars + execute, return raw result) --------
 
