@@ -11,8 +11,9 @@ so a broken spread fails there (Story 10.127). A valid query that drops a field
 passes it, so test_inventory_reads_select_the_quantities_the_tools_consume checks
 the quantities selection of each read (Story 10.131).
 test_product_read_selects_the_inline_fields_the_tools_consume and
-test_item_read_selects_the_location_id check the fields and the level page size
-outside the fragment (Story 10.132).
+test_item_read_selects_the_location_id check fields outside the fragment, and
+test_inventory_reads_pass_exactly_these_arguments checks every argument (Story
+10.132).
 
 Usage:
   cd ~/shopify-mcp
@@ -27,9 +28,9 @@ from shopify_mcp.shopify.operations import inventory as ops
 from shopify_mcp.shopify.queries import inventory as q
 from tests.support import FakeClient
 from tests.support.graphql_shape import (
-    argument_values,
     expand_walked_spreads,
     field_names,
+    operation_arguments,
     walk_field,
 )
 
@@ -76,10 +77,7 @@ def test_product_read_selects_the_inline_fields_the_tools_consume():
     )
     item = walk_field(variant.selection_set, ["inventoryItem"], where)
     assert {"id", "tracked", "inventoryLevels"} <= field_names(item.selection_set, "inventoryItem")
-    levels = walk_field(item.selection_set, ["inventoryLevels"], where)
-    # The inventory tools see only the levels on this page (CLAUDE.md).
-    assert argument_values(levels).get("first") == "10"
-    location = walk_field(levels.selection_set, ["nodes", "location"], where)
+    location = walk_field(item.selection_set, ["inventoryLevels", "nodes", "location"], where)
     assert {"id", "name"} <= field_names(location.selection_set, "location")
 
 
@@ -88,11 +86,44 @@ def test_item_read_selects_the_location_id():
     path = ["inventoryItem", "inventoryLevels", "nodes"]
     selections = expand_walked_spreads(q.GET_INVENTORY_ITEM, path, where)
 
-    levels = walk_field(selections, ["inventoryItem", "inventoryLevels"], where)
-    # update_inventory looks for the location among the levels on this page.
-    assert argument_values(levels).get("first") == "10"
-    location = walk_field(levels.selection_set, ["nodes", "location"], where)
+    location = walk_field(
+        selections, ["inventoryItem", "inventoryLevels", "nodes", "location"], where
+    )
     assert "id" in field_names(location.selection_set, "location")
+
+
+_QUANTITY_NAMES = '["available", "on_hand", "committed"]'
+
+
+@pytest.mark.parametrize(
+    ("query", "expected"),
+    [
+        (
+            q.GET_PRODUCT_INVENTORY,
+            {
+                "product": {"id": "$id"},
+                "product.variants": {"first": "$first", "after": "$after"},
+                # The inventory tools see only the levels on this page (CLAUDE.md).
+                "product.variants.nodes.inventoryItem.inventoryLevels": {"first": "10"},
+                "product.variants.nodes.inventoryItem.inventoryLevels.nodes.quantities": {
+                    "names": _QUANTITY_NAMES
+                },
+            },
+        ),
+        (
+            q.GET_INVENTORY_ITEM,
+            {
+                "inventoryItem": {"id": "$id"},
+                # update_inventory looks for the location on this page.
+                "inventoryItem.inventoryLevels": {"first": "10"},
+                "inventoryItem.inventoryLevels.nodes.quantities": {"names": _QUANTITY_NAMES},
+            },
+        ),
+    ],
+    ids=["by_product", "by_item"],
+)
+def test_inventory_reads_pass_exactly_these_arguments(query, expected):
+    assert operation_arguments(query) == expected
 
 
 # ---------- Story 10.111: the shared fragment reads on-hand and committed ----

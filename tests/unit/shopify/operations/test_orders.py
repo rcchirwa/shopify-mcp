@@ -10,11 +10,10 @@ document against the pinned schema, so a broken spread or a removed field such a
 referringSite fails there (Story 10.127). A valid query that drops a field
 passes it, so test_order_reads_select_the_shared_fields_the_tools_consume checks
 the OrderCoreFields fields of each read (Story 10.131).
-test_order_reads_select_the_inline_fields_the_tools_consume,
-test_single_read_selects_the_status_and_unit_price_fields and
-test_list_read_takes_its_page_sizes_from_the_variables check the fields and
-page sizes outside the fragment (Story 10.132). orders is a read-only domain — no
-mutations.
+test_order_reads_select_the_inline_fields_the_tools_consume and
+test_single_read_selects_the_status_and_unit_price_fields check fields outside
+the fragment, and test_order_reads_pass_exactly_these_arguments checks every
+argument (Story 10.132). orders is a read-only domain — no mutations.
 
 Usage:
   cd ~/shopify-mcp
@@ -28,9 +27,9 @@ from shopify_mcp.shopify.operations import orders as ops
 from shopify_mcp.shopify.queries import orders as q
 from tests.support import FakeClient
 from tests.support.graphql_shape import (
-    argument_values,
     expand_walked_spreads,
     field_names,
+    operation_arguments,
     walk_field,
 )
 
@@ -98,15 +97,24 @@ def test_single_read_selects_the_status_and_unit_price_fields():
     assert "amount" in field_names(money.selection_set, "shopMoney")
 
 
-def test_list_read_takes_its_page_sizes_from_the_variables():
-    """A literal or a missing `first:` would ignore the caller's limit, or
-    change the line-item cap that get_orders warns about."""
-    path = ["orders", "nodes"]
-    selections = expand_walked_spreads(q.GET_ORDERS, path, "GET_ORDERS")
-    orders = walk_field(selections, ["orders"], "GET_ORDERS")
-    assert argument_values(orders).get("first") == "$first"
-    line_items = walk_field(orders.selection_set, ["nodes", "lineItems"], "GET_ORDERS")
-    assert argument_values(line_items).get("first") == "$lineItemsFirst"
+@pytest.mark.parametrize(
+    ("query", "expected"),
+    [
+        (
+            q.GET_ORDERS,
+            {"orders": {"first": "$first"}, "orders.nodes.lineItems": {"first": "$lineItemsFirst"}},
+        ),
+        (
+            q.GET_ORDER_BY_ID,
+            {"order": {"id": "$id"}, "order.lineItems": {"first": "$first", "after": "$after"}},
+        ),
+    ],
+    ids=["list", "by_id"],
+)
+def test_order_reads_pass_exactly_these_arguments(query, expected):
+    """A fixed id reads another order. An added `query:` or `reverse:` changes
+    which rows come back. A literal page size ignores the caller's limit."""
+    assert operation_arguments(query) == expected
 
 
 # ---------- Story 9.12: traffic source comes from customerJourneySummary ------

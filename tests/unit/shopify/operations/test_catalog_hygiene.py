@@ -8,8 +8,8 @@ GraphQL query builders that live in shopify.queries.catalog_hygiene.
 test_admin_schema_contract.py validates the by-id / by-handle query pairs and
 their shared fragments (Story 10.127). A valid query that drops a field passes
 it, so the test_*_reads_select_* tests check what each read selects (Story
-10.131). The pricing and options tests also check the variant page size (Story
-10.132).
+10.131). test_pricing_and_options_reads_pass_exactly_these_arguments checks every
+argument of those four reads (Story 10.132).
 
 Usage:
   cd ~/shopify-mcp
@@ -23,9 +23,9 @@ from shopify_mcp.shopify.operations import catalog_hygiene as ops
 from shopify_mcp.shopify.queries import catalog_hygiene as q
 from tests.support import FakeClient
 from tests.support.graphql_shape import (
-    argument_values,
     expand_walked_spreads,
     field_names,
+    operation_arguments,
     walk_field,
 )
 
@@ -77,10 +77,6 @@ def test_pricing_reads_select_the_fields_the_tools_consume(query, root):
     product = walk_field(selections, [root], root)
     assert {"id", "title", "variants"} <= field_names(product.selection_set, root)
 
-    # update_product_pricing warns at VARIANTS_PAGE_CAP (250) variants, so a
-    # smaller page hides variants and gives no warning.
-    variants = walk_field(product.selection_set, ["variants"], root)
-    assert argument_values(variants).get("first") == "250"
     nodes = walk_field(product.selection_set, ["variants", "nodes"], root)
     assert {"id", "sku", "price", "compareAtPrice"} <= field_names(nodes.selection_set, "nodes")
 
@@ -104,14 +100,35 @@ def test_options_reads_select_the_fields_the_tools_consume(query, root):
     assert {"id", "name"} <= field_names(values.selection_set, "optionValues")
 
     variants = walk_field(product.selection_set, ["variants"], root)
-    # update_product_options treats 50 variants as its cap (_shape_options_snapshot).
-    assert argument_values(variants).get("first") == "50"
     page_info = walk_field(variants.selection_set, ["pageInfo"], root)
     assert "hasNextPage" in field_names(page_info.selection_set, "pageInfo")
     nodes = walk_field(variants.selection_set, ["nodes"], root)
     assert {"id", "title", "selectedOptions"} <= field_names(nodes.selection_set, "nodes")
     selected = walk_field(nodes.selection_set, ["selectedOptions"], root)
     assert {"name", "value"} <= field_names(selected.selection_set, "selectedOptions")
+
+
+_BY_ID = ("product", {"id": "$id"})
+_BY_HANDLE = ("productByHandle", {"handle": "$handle"})
+
+
+@pytest.mark.parametrize(
+    ("query", "lookup", "page_size"),
+    [
+        # update_product_pricing warns at VARIANTS_PAGE_CAP (250) variants, so a
+        # smaller page hides variants and gives no warning.
+        (q.GET_PRODUCT_VARIANTS_FOR_PRICING, _BY_ID, "250"),
+        (q.GET_PRODUCT_VARIANTS_FOR_PRICING_BY_HANDLE, _BY_HANDLE, "250"),
+        # update_product_options reads 50 variants and reports more as capped.
+        (q.GET_PRODUCT_OPTIONS, _BY_ID, "50"),
+        (q.GET_PRODUCT_OPTIONS_BY_HANDLE, _BY_HANDLE, "50"),
+    ],
+    ids=["pricing_by_id", "pricing_by_handle", "options_by_id", "options_by_handle"],
+)
+def test_pricing_and_options_reads_pass_exactly_these_arguments(query, lookup, page_size):
+    root, arguments = lookup
+    expected = {root: arguments, f"{root}.variants": {"first": page_size}}
+    assert operation_arguments(query) == expected
 
 
 # ---------- read operations (build vars + execute, return raw result) --------
