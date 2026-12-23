@@ -9,7 +9,9 @@ test_admin_schema_contract.py validates the by-id / by-handle query pairs and
 their shared fragments (Story 10.127). A valid query that drops a field passes
 it, so the test_*_reads_select_* tests check what each read selects (Story
 10.131). test_pricing_and_options_reads_pass_exactly_these_arguments checks every
-argument of those four reads (Story 10.132).
+argument of those four reads (Story 10.132), and
+test_vendor_and_type_reads_pass_exactly_these_arguments does the same for the
+vendor and type reads (Story 10.133).
 
 Usage:
   cd ~/shopify-mcp
@@ -129,6 +131,21 @@ def test_pricing_and_options_reads_pass_exactly_these_arguments(query, lookup, p
     root, arguments = lookup
     expected = {root: arguments, f"{root}.variants": {"first": page_size}}
     assert operation_arguments(query) == expected
+
+
+@pytest.mark.parametrize(
+    ("query", "lookup"),
+    [
+        (q.GET_PRODUCT_VENDOR, _BY_ID),
+        (q.GET_PRODUCT_VENDOR_BY_HANDLE, _BY_HANDLE),
+        (q.GET_PRODUCT_TYPE, _BY_ID),
+        (q.GET_PRODUCT_TYPE_BY_HANDLE, _BY_HANDLE),
+    ],
+    ids=["vendor_by_id", "vendor_by_handle", "type_by_id", "type_by_handle"],
+)
+def test_vendor_and_type_reads_pass_exactly_these_arguments(query, lookup):
+    root, arguments = lookup
+    assert operation_arguments(query) == {root: arguments}
 
 
 # ---------- read operations (build vars + execute, return raw result) --------
