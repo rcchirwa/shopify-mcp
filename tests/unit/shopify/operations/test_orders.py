@@ -10,7 +10,8 @@ document against the pinned schema, so a broken spread or a removed field such a
 referringSite fails there (Story 10.127). A valid query that drops a field
 passes it, so test_order_reads_select_the_shared_fields_the_tools_consume checks
 the OrderCoreFields fields of each read (Story 10.131).
-test_order_reads_select_the_inline_fields_the_tools_consume and
+test_order_reads_select_the_inline_fields_the_tools_consume,
+test_single_read_selects_the_status_and_unit_price_fields and
 test_list_read_takes_its_page_sizes_from_the_variables check the fields and
 page sizes outside the fragment (Story 10.132). orders is a read-only domain — no
 mutations.
@@ -76,10 +77,25 @@ def test_order_reads_select_the_inline_fields_the_tools_consume(query, path, vis
         visit = walk_field(journey.selection_set, [name], where)
         assert {"source", "referrerUrl", "utmParameters"} <= field_names(visit.selection_set, name)
         utm = walk_field(visit.selection_set, ["utmParameters"], where)
-        assert {"source", "medium", "campaign"} <= field_names(utm.selection_set, name)
+        assert {"source", "medium", "campaign"} <= field_names(
+            utm.selection_set, f"{name}.utmParameters"
+        )
 
     nodes = walk_field(order.selection_set, ["lineItems", "nodes"], where)
     assert {"name", "quantity"} <= field_names(nodes.selection_set, "lineItems.nodes")
+
+
+def test_single_read_selects_the_status_and_unit_price_fields():
+    """Only get_order shows these. Without them it prints None or N/A."""
+    where = "order"
+    order = walk_field(expand_walked_spreads(q.GET_ORDER_BY_ID, ["order"], where), ["order"], where)
+    assert {"displayFinancialStatus", "displayFulfillmentStatus"} <= field_names(
+        order.selection_set, where
+    )
+    price = walk_field(order.selection_set, ["lineItems", "nodes", "originalUnitPriceSet"], where)
+    assert "shopMoney" in field_names(price.selection_set, "originalUnitPriceSet")
+    money = walk_field(price.selection_set, ["shopMoney"], where)
+    assert "amount" in field_names(money.selection_set, "shopMoney")
 
 
 def test_list_read_takes_its_page_sizes_from_the_variables():

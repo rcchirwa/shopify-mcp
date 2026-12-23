@@ -77,6 +77,7 @@ def test_product_read_selects_the_inline_fields_the_tools_consume():
     item = walk_field(variant.selection_set, ["inventoryItem"], where)
     assert {"id", "tracked", "inventoryLevels"} <= field_names(item.selection_set, "inventoryItem")
     levels = walk_field(item.selection_set, ["inventoryLevels"], where)
+    # The inventory tools see only the levels on this page (CLAUDE.md).
     assert argument_values(levels).get("first") == "10"
     location = walk_field(levels.selection_set, ["nodes", "location"], where)
     assert {"id", "name"} <= field_names(location.selection_set, "location")
@@ -88,6 +89,7 @@ def test_item_read_selects_the_location_id():
     selections = expand_walked_spreads(q.GET_INVENTORY_ITEM, path, where)
 
     levels = walk_field(selections, ["inventoryItem", "inventoryLevels"], where)
+    # update_inventory looks for the location among the levels on this page.
     assert argument_values(levels).get("first") == "10"
     location = walk_field(levels.selection_set, ["nodes", "location"], where)
     assert "id" in field_names(location.selection_set, "location")

@@ -104,6 +104,7 @@ def test_options_reads_select_the_fields_the_tools_consume(query, root):
     assert {"id", "name"} <= field_names(values.selection_set, "optionValues")
 
     variants = walk_field(product.selection_set, ["variants"], root)
+    # update_product_options treats 50 variants as its cap (_shape_options_snapshot).
     assert argument_values(variants).get("first") == "50"
     page_info = walk_field(variants.selection_set, ["pageInfo"], root)
     assert "hasNextPage" in field_names(page_info.selection_set, "pageInfo")
