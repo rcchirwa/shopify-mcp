@@ -9,8 +9,10 @@ it is factored into one InventoryLevelQuantities fragment both spread (AC3).
 test_admin_schema_contract.py validates every document against the pinned schema,
 so a broken spread fails there (Story 10.127). A valid query that drops a field
 passes it, so test_inventory_reads_select_the_quantities_the_tools_consume checks
-the quantities selection of each read (Story 10.131). It does not check the other
-fields.
+the quantities selection of each read (Story 10.131).
+test_product_read_selects_the_inline_fields_the_tools_consume and
+test_item_read_selects_the_location_id check the fields and the level page size
+outside the fragment (Story 10.132).
 
 Usage:
   cd ~/shopify-mcp
@@ -24,7 +26,12 @@ from graphql import FieldNode, FragmentDefinitionNode, ListValueNode, StringValu
 from shopify_mcp.shopify.operations import inventory as ops
 from shopify_mcp.shopify.queries import inventory as q
 from tests.support import FakeClient
-from tests.support.graphql_shape import expand_walked_spreads, field_names, walk_field
+from tests.support.graphql_shape import (
+    argument_values,
+    expand_walked_spreads,
+    field_names,
+    walk_field,
+)
 
 # ---------- Story 10.131: each read selects the quantities ----------------------
 
@@ -51,6 +58,39 @@ def test_inventory_reads_select_the_quantities_the_tools_consume(query, path):
     assert arg.name.value == "names" and isinstance(arg.value, ListValueNode)
     names = {v.value for v in arg.value.values if isinstance(v, StringValueNode)}
     assert {"available", "on_hand", "committed"} <= names
+
+
+# ---------- Story 10.132: the fields and page sizes outside the fragment --------
+
+
+def test_product_read_selects_the_inline_fields_the_tools_consume():
+    where = "GET_PRODUCT_INVENTORY"
+    path = ["product", "variants", "nodes", "inventoryItem", "inventoryLevels", "nodes"]
+    selections = expand_walked_spreads(q.GET_PRODUCT_INVENTORY, path, where)
+
+    product = walk_field(selections, ["product"], where)
+    assert "title" in field_names(product.selection_set, "product")
+    variant = walk_field(product.selection_set, ["variants", "nodes"], where)
+    assert {"id", "title", "sku", "inventoryItem"} <= field_names(
+        variant.selection_set, "variants.nodes"
+    )
+    item = walk_field(variant.selection_set, ["inventoryItem"], where)
+    assert {"id", "tracked", "inventoryLevels"} <= field_names(item.selection_set, "inventoryItem")
+    levels = walk_field(item.selection_set, ["inventoryLevels"], where)
+    assert argument_values(levels).get("first") == "10"
+    location = walk_field(levels.selection_set, ["nodes", "location"], where)
+    assert {"id", "name"} <= field_names(location.selection_set, "location")
+
+
+def test_item_read_selects_the_location_id():
+    where = "GET_INVENTORY_ITEM"
+    path = ["inventoryItem", "inventoryLevels", "nodes"]
+    selections = expand_walked_spreads(q.GET_INVENTORY_ITEM, path, where)
+
+    levels = walk_field(selections, ["inventoryItem", "inventoryLevels"], where)
+    assert argument_values(levels).get("first") == "10"
+    location = walk_field(levels.selection_set, ["nodes", "location"], where)
+    assert "id" in field_names(location.selection_set, "location")
 
 
 # ---------- Story 10.111: the shared fragment reads on-hand and committed ----

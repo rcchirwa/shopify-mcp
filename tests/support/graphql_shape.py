@@ -232,6 +232,14 @@ def _expand_level(
     return graphql.SelectionSetNode(selections=tuple(selections))
 
 
+def argument_values(field: graphql.FieldNode) -> dict[str, str]:
+    """Return each argument of `field` by name, with its value as query text.
+
+    A literal reads as `10` and a variable as `$first`.
+    """
+    return {arg.name.value: graphql.print_ast(arg.value) for arg in field.arguments}
+
+
 def field_names(selection_set: graphql.SelectionSetNode, where: str) -> set[str]:
     """Return the field names in `selection_set`, each selected once and unaliased.
 

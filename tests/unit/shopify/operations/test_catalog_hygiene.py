@@ -8,7 +8,8 @@ GraphQL query builders that live in shopify.queries.catalog_hygiene.
 test_admin_schema_contract.py validates the by-id / by-handle query pairs and
 their shared fragments (Story 10.127). A valid query that drops a field passes
 it, so the test_*_reads_select_* tests check what each read selects (Story
-10.131).
+10.131). The pricing and options tests also check the variant page size (Story
+10.132).
 
 Usage:
   cd ~/shopify-mcp
@@ -21,7 +22,12 @@ import pytest
 from shopify_mcp.shopify.operations import catalog_hygiene as ops
 from shopify_mcp.shopify.queries import catalog_hygiene as q
 from tests.support import FakeClient
-from tests.support.graphql_shape import expand_walked_spreads, field_names, walk_field
+from tests.support.graphql_shape import (
+    argument_values,
+    expand_walked_spreads,
+    field_names,
+    walk_field,
+)
 
 # ---------- Story 10.131: each read selects the fields the tools consume --------
 # The spread at the read's root is expanded first, so each test passes with the
@@ -71,6 +77,10 @@ def test_pricing_reads_select_the_fields_the_tools_consume(query, root):
     product = walk_field(selections, [root], root)
     assert {"id", "title", "variants"} <= field_names(product.selection_set, root)
 
+    # update_product_pricing warns at VARIANTS_PAGE_CAP (250) variants, so a
+    # smaller page hides variants and gives no warning.
+    variants = walk_field(product.selection_set, ["variants"], root)
+    assert argument_values(variants).get("first") == "250"
     nodes = walk_field(product.selection_set, ["variants", "nodes"], root)
     assert {"id", "sku", "price", "compareAtPrice"} <= field_names(nodes.selection_set, "nodes")
 
@@ -94,6 +104,7 @@ def test_options_reads_select_the_fields_the_tools_consume(query, root):
     assert {"id", "name"} <= field_names(values.selection_set, "optionValues")
 
     variants = walk_field(product.selection_set, ["variants"], root)
+    assert argument_values(variants).get("first") == "50"
     page_info = walk_field(variants.selection_set, ["pageInfo"], root)
     assert "hasNextPage" in field_names(page_info.selection_set, "pageInfo")
     nodes = walk_field(variants.selection_set, ["nodes"], root)
