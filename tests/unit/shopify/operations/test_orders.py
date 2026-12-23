@@ -9,8 +9,11 @@ fragment both spread (AC3). test_admin_schema_contract.py validates every
 document against the pinned schema, so a broken spread or a removed field such as
 referringSite fails there (Story 10.127). A valid query that drops a field
 passes it, so test_order_reads_select_the_shared_fields_the_tools_consume checks
-the OrderCoreFields fields of each read (Story 10.131). It does not check the
-fields that only one read selects. orders is a read-only domain — no mutations.
+the OrderCoreFields fields of each read (Story 10.131).
+test_order_reads_select_the_inline_fields_the_tools_consume and
+test_single_read_selects_the_status_and_unit_price_fields check fields outside
+the fragment, and test_order_reads_pass_exactly_these_arguments checks every
+argument (Story 10.132). orders is a read-only domain — no mutations.
 
 Usage:
   cd ~/shopify-mcp
@@ -23,7 +26,12 @@ import pytest
 from shopify_mcp.shopify.operations import orders as ops
 from shopify_mcp.shopify.queries import orders as q
 from tests.support import FakeClient
-from tests.support.graphql_shape import expand_walked_spreads, field_names, walk_field
+from tests.support.graphql_shape import (
+    expand_walked_spreads,
+    field_names,
+    operation_arguments,
+    walk_field,
+)
 
 # ---------- Story 10.131: each read selects the shared fields -------------------
 
@@ -46,6 +54,67 @@ def test_order_reads_select_the_shared_fields_the_tools_consume(query, path):
     assert "shopMoney" in field_names(total.selection_set, "totalPriceSet")
     money = walk_field(total.selection_set, ["shopMoney"], where)
     assert "amount" in field_names(money.selection_set, "shopMoney")
+
+
+# ---------- Story 10.132: the fields and page sizes outside the fragment --------
+
+
+@pytest.mark.parametrize(
+    ("query", "path", "visits"),
+    [
+        (q.GET_ORDERS, ["orders", "nodes"], ["firstVisit", "lastVisit"]),
+        (q.GET_ORDER_BY_ID, ["order"], ["lastVisit"]),
+    ],
+    ids=["list", "by_id"],
+)
+def test_order_reads_select_the_inline_fields_the_tools_consume(query, path, visits):
+    where = ".".join(path)
+    order = walk_field(expand_walked_spreads(query, path, where), path, where)
+
+    journey = walk_field(order.selection_set, ["customerJourneySummary"], where)
+    for name in visits:
+        visit = walk_field(journey.selection_set, [name], where)
+        assert {"source", "referrerUrl", "utmParameters"} <= field_names(visit.selection_set, name)
+        utm = walk_field(visit.selection_set, ["utmParameters"], where)
+        assert {"source", "medium", "campaign"} <= field_names(
+            utm.selection_set, f"{name}.utmParameters"
+        )
+
+    nodes = walk_field(order.selection_set, ["lineItems", "nodes"], where)
+    assert {"name", "quantity"} <= field_names(nodes.selection_set, "lineItems.nodes")
+
+
+def test_single_read_selects_the_status_and_unit_price_fields():
+    """Only get_order shows these. Without them it prints None or N/A."""
+    where = "order"
+    order = walk_field(expand_walked_spreads(q.GET_ORDER_BY_ID, ["order"], where), ["order"], where)
+    assert {"displayFinancialStatus", "displayFulfillmentStatus"} <= field_names(
+        order.selection_set, where
+    )
+    price = walk_field(order.selection_set, ["lineItems", "nodes", "originalUnitPriceSet"], where)
+    assert "shopMoney" in field_names(price.selection_set, "originalUnitPriceSet")
+    money = walk_field(price.selection_set, ["shopMoney"], where)
+    assert "amount" in field_names(money.selection_set, "shopMoney")
+
+
+@pytest.mark.parametrize(
+    ("query", "expected"),
+    [
+        (
+            q.GET_ORDERS,
+            {"orders": {"first": "$first"}, "orders.nodes.lineItems": {"first": "$lineItemsFirst"}},
+        ),
+        (
+            q.GET_ORDER_BY_ID,
+            {"order": {"id": "$id"}, "order.lineItems": {"first": "$first", "after": "$after"}},
+        ),
+    ],
+    ids=["list", "by_id"],
+)
+def test_order_reads_pass_exactly_these_arguments(query, expected):
+    """A fixed id reads another order. An added `query:` or `reverse:` changes
+    which rows come back. A literal page size ignores the caller's limit."""
+    assert operation_arguments(query) == expected
 
 
 # ---------- Story 9.12: traffic source comes from customerJourneySummary ------

@@ -8,7 +8,8 @@ GraphQL query builders that live in shopify.queries.catalog_hygiene.
 test_admin_schema_contract.py validates the by-id / by-handle query pairs and
 their shared fragments (Story 10.127). A valid query that drops a field passes
 it, so the test_*_reads_select_* tests check what each read selects (Story
-10.131).
+10.131). test_pricing_and_options_reads_pass_exactly_these_arguments checks every
+argument of those four reads (Story 10.132).
 
 Usage:
   cd ~/shopify-mcp
@@ -21,7 +22,12 @@ import pytest
 from shopify_mcp.shopify.operations import catalog_hygiene as ops
 from shopify_mcp.shopify.queries import catalog_hygiene as q
 from tests.support import FakeClient
-from tests.support.graphql_shape import expand_walked_spreads, field_names, walk_field
+from tests.support.graphql_shape import (
+    expand_walked_spreads,
+    field_names,
+    operation_arguments,
+    walk_field,
+)
 
 # ---------- Story 10.131: each read selects the fields the tools consume --------
 # The spread at the read's root is expanded first, so each test passes with the
@@ -100,6 +106,29 @@ def test_options_reads_select_the_fields_the_tools_consume(query, root):
     assert {"id", "title", "selectedOptions"} <= field_names(nodes.selection_set, "nodes")
     selected = walk_field(nodes.selection_set, ["selectedOptions"], root)
     assert {"name", "value"} <= field_names(selected.selection_set, "selectedOptions")
+
+
+_BY_ID = ("product", {"id": "$id"})
+_BY_HANDLE = ("productByHandle", {"handle": "$handle"})
+
+
+@pytest.mark.parametrize(
+    ("query", "lookup", "page_size"),
+    [
+        # update_product_pricing warns at VARIANTS_PAGE_CAP (250) variants, so a
+        # smaller page hides variants and gives no warning.
+        (q.GET_PRODUCT_VARIANTS_FOR_PRICING, _BY_ID, "250"),
+        (q.GET_PRODUCT_VARIANTS_FOR_PRICING_BY_HANDLE, _BY_HANDLE, "250"),
+        # update_product_options reads 50 variants and reports more as capped.
+        (q.GET_PRODUCT_OPTIONS, _BY_ID, "50"),
+        (q.GET_PRODUCT_OPTIONS_BY_HANDLE, _BY_HANDLE, "50"),
+    ],
+    ids=["pricing_by_id", "pricing_by_handle", "options_by_id", "options_by_handle"],
+)
+def test_pricing_and_options_reads_pass_exactly_these_arguments(query, lookup, page_size):
+    root, arguments = lookup
+    expected = {root: arguments, f"{root}.variants": {"first": page_size}}
+    assert operation_arguments(query) == expected
 
 
 # ---------- read operations (build vars + execute, return raw result) --------

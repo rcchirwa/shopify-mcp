@@ -232,6 +232,39 @@ def _expand_level(
     return graphql.SelectionSetNode(selections=tuple(selections))
 
 
+def operation_arguments(text: str) -> dict[str, dict[str, str]]:
+    """Return every argument of the query in `text`, by field path.
+
+    A field with no argument has no entry. Each value is query text: a literal
+    reads as `10` and a variable as `$first`. Named spreads are followed. The
+    same path twice with arguments is refused, so neither copy can hide the
+    other.
+    """
+    definitions = graphql.parse(text).definitions
+    (operation,) = [d for d in definitions if isinstance(d, graphql.OperationDefinitionNode)]
+    fragments = {
+        d.name.value: d for d in definitions if isinstance(d, graphql.FragmentDefinitionNode)
+    }
+    found: dict[str, dict[str, str]] = {}
+    pending = [("", operation.selection_set)]
+    while pending:
+        at, selection_set = pending.pop()
+        for sel in selection_set.selections:
+            if isinstance(sel, graphql.FragmentSpreadNode):
+                pending.append((at, fragments[sel.name.value].selection_set))
+                continue
+            assert isinstance(sel, graphql.FieldNode), f"inline fragment at {at or ROOT_TYPE}"
+            path = f"{at}.{sel.name.value}" if at else sel.name.value
+            if sel.arguments:
+                assert path not in found, f"{path!r} has arguments in two places"
+                found[path] = {
+                    arg.name.value: graphql.print_ast(arg.value) for arg in sel.arguments
+                }
+            if sel.selection_set is not None:
+                pending.append((path, sel.selection_set))
+    return found
+
+
 def field_names(selection_set: graphql.SelectionSetNode, where: str) -> set[str]:
     """Return the field names in `selection_set`, each selected once and unaliased.
 
