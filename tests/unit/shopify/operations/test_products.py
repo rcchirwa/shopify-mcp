@@ -135,13 +135,14 @@ def test_core_and_full_reads_pass_exactly_these_arguments(query, root, arguments
     ],
     ids=["core", "full", "description_by_id", "description_by_handle"],
 )
-def test_single_request_reads_have_a_default_page_size(read):
-    """These reads send no `first`, and Shopify refuses a connection without a page
-    size. No caller reads the variants, so the size itself is not checked."""
+def test_single_request_reads_default_to_the_first_page(read):
+    """These reads send no `first` and no `after`, so the defaults in the query
+    apply. Shopify refuses a connection without a page size. No caller reads the
+    variants, so the size itself is not checked."""
     fc = FakeClient([{}])
     read(fc)
     ((query, variables),) = fc.calls
-    assert "first" not in variables
+    assert not {"first", "after"} & set(variables)
     (operation,) = [
         d
         for d in graphql.parse(query).definitions
@@ -149,6 +150,7 @@ def test_single_request_reads_have_a_default_page_size(read):
     ]
     defaults = {v.variable.name.value: v.default_value for v in operation.variable_definitions}
     assert isinstance(defaults["first"], graphql.IntValueNode)
+    assert defaults["after"] is None
 
 
 # ---------- read operations ----------
