@@ -6,7 +6,8 @@ no FastMCP import — proving the operations are callable from non-MCP entry
 points (Story 10.23 / A5, AC4). test_admin_schema_contract.py validates the
 by-id / by-handle documents (Story 10.127). A valid query that drops a field
 passes it, so the test_*_reads_select_* tests check what each read selects
-(Story 10.131).
+(Story 10.131). test_core_and_full_reads_pass_exactly_these_arguments checks
+every argument of those four reads (Story 10.133).
 
 Usage:
   cd ~/shopify-mcp
@@ -22,7 +23,12 @@ import pytest
 from shopify_mcp.shopify.operations import products as ops
 from shopify_mcp.shopify.queries import products as q
 from tests.support import FakeClient, collection_products_page, products_page
-from tests.support.graphql_shape import expand_walked_spreads, field_names, walk_field
+from tests.support.graphql_shape import (
+    expand_walked_spreads,
+    field_names,
+    operation_arguments,
+    walk_field,
+)
 
 # ---------- discriminator guard (non-MCP callers must pass id or handle) ----------
 
@@ -97,6 +103,54 @@ def test_full_reads_select_the_fields_the_tools_consume(query, root):
     assert {"id", "name"} <= field_names(values.selection_set, "optionValues")
     nodes = walk_field(product.selection_set, ["variants", "nodes"], root)
     assert {"id", "title", "sku"} <= field_names(nodes.selection_set, "nodes")
+
+
+# ---------- Story 10.133: each read passes exactly the arguments it needs --------
+
+
+@pytest.mark.parametrize(
+    ("query", "root", "arguments"),
+    [
+        (q.GET_PRODUCT_BY_ID, "product", {"id": "$id"}),
+        (q.GET_PRODUCT_BY_HANDLE, "productByHandle", {"handle": "$handle"}),
+        (q.GET_PRODUCT_FULL_BY_ID, "product", {"id": "$id"}),
+        (q.GET_PRODUCT_FULL_BY_HANDLE, "productByHandle", {"handle": "$handle"}),
+    ],
+    ids=["core_by_id", "core_by_handle", "full_by_id", "full_by_handle"],
+)
+def test_core_and_full_reads_pass_exactly_these_arguments(query, root, arguments):
+    assert operation_arguments(query) == {
+        root: arguments,
+        f"{root}.variants": {"first": "$first", "after": "$after"},
+    }
+
+
+@pytest.mark.parametrize(
+    "read",
+    [
+        lambda fc: ops.fetch_product_core(fc, "5"),
+        lambda fc: ops.fetch_product_full_record(fc, "5"),
+        lambda fc: ops.read_product_description(fc, product_id="5"),
+        lambda fc: ops.read_product_description(fc, handle="cool-tee"),
+    ],
+    ids=["core", "full", "description_by_id", "description_by_handle"],
+)
+def test_single_request_reads_default_to_the_first_page(read):
+    """These reads send no `first` and no `after`, so the defaults in the query
+    apply. Shopify refuses a connection without a page size. No caller reads the
+    variants, so the size itself is not checked."""
+    fc = FakeClient([{}])
+    read(fc)
+    ((query, variables),) = fc.calls
+    assert not {"first", "after"} & set(variables)
+    (operation,) = [
+        d
+        for d in graphql.parse(query).definitions
+        if isinstance(d, graphql.OperationDefinitionNode)
+    ]
+    defaults = {v.variable.name.value: v.default_value for v in operation.variable_definitions}
+    assert isinstance(defaults["first"], graphql.IntValueNode)
+    assert defaults["after"] is None
 
 
 # ---------- read operations ----------
