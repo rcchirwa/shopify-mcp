@@ -11,6 +11,8 @@ generalizing Stories 9.12, 9.14 and 9.18).
   ``referringSite``, ``node { ... on Job }``). It is NOT proof the operation is
   broken live. The snapshot can be stale, or the drift can be harmless.
   Confirm by executing the operation before calling a tool broken.
+  ``test_each_connection_in_a_document_has_a_page_size`` adds one rule that the
+  schema does not state: a connection needs ``first`` or ``last`` (Story 10.134).
 - ``test_emitted_payload_is_accepted_by_pinned_schema`` and
   ``test_tool_built_payload_is_accepted_by_pinned_schema`` coerce the variables
   the code actually emits, from the operations layer or, where the tool builds
@@ -57,8 +59,11 @@ from typing import Any
 
 import pytest
 from graphql import (
+    FieldNode,
+    GraphQLError,
     GraphQLInputObjectType,
     OperationDefinitionNode,
+    ValidationRule,
     build_schema,
     get_named_type,
     parse,
@@ -432,6 +437,84 @@ def test_the_node_control_is_live_so_the_job_test_cannot_pass_vacuously():
     tests what it claims."""
     good = "query Good($id: ID!) { node(id: $id) { ... on Product { id title } } }"
     assert validate(_SCHEMA, parse(good)) == []
+
+
+# ---- Story 10.134: each connection has a page size ----------------------------
+
+
+class _PageSizeRule(ValidationRule):
+    """Report each connection field that passes neither ``first`` nor ``last``.
+
+    The rule checks that a page size is there, not that its value is correct."""
+
+    def enter_field(self, node: FieldNode, *_args: Any) -> None:
+        field = self.context.get_field_def()
+        if field is None or not get_named_type(field.type).name.endswith("Connection"):
+            return
+        if not {a.name.value for a in node.arguments or ()} & {"first", "last"}:
+            message = f"'{node.name.value}' has no `first` and no `last`"
+            self.report_error(GraphQLError(message, node))
+
+
+@pytest.mark.parametrize("label", sorted(_DOCUMENTS))
+def test_each_connection_in_a_document_has_a_page_size(label):
+    errors = validate(_SCHEMA, parse(_DOCUMENTS[label]), [_PageSizeRule])
+    assert errors == [], (
+        f"{label}: {[e.message for e in errors]}. The schema marks both arguments as "
+        "optional, so test_document_matches_pinned_schema accepts this document."
+    )
+
+
+@pytest.mark.parametrize(
+    ("text", "fields"),
+    [
+        ("query Q { products { nodes { id } } }", ["products"]),
+        ("query Q($c: String) { products(after: $c) { nodes { id } } }", ["products"]),
+        (
+            "query Q { products(first: 1) { nodes { ...P } } }"
+            " fragment P on Product { variants { nodes { id } } }",
+            ["variants"],
+        ),
+        (
+            "query Q($id: ID!) { node(id: $id) { ... on Product { media { nodes { id } } } } }",
+            ["media"],
+        ),
+        (
+            "query Q { a: products { nodes { variants { nodes { id } } } } }",
+            ["products", "variants"],
+        ),
+        (
+            'query Q($id: ID!, $c: String) { product(id: $id) { metafields(namespace: "n",'
+            " before: $c) { edges { node { id } } } } }",
+            ["metafields"],
+        ),
+        (
+            "mutation M($id: ID!) { productOptionUpdate(productId: $id, option: {id: $id})"
+            " { product { variants { nodes { id } } } } }",
+            ["variants"],
+        ),
+        ("query Q { products(first: 1) { nodes { id } } }", []),
+        ("query Q { products(last: 1) { nodes { id } } }", []),
+        # `options` is a plain list, not a connection: its `first` only shortens the list.
+        ("query Q($id: ID!) { product(id: $id) { options { id } } }", []),
+    ],
+    ids=[
+        "no_arguments",
+        "only_after",
+        "in_a_fragment",
+        "in_an_inline_fragment",
+        "aliased_and_nested",
+        "only_other_arguments",
+        "in_a_mutation",
+        "first",
+        "last",
+        "plain_list",
+    ],
+)
+def test_the_page_size_rule_finds_each_connection_without_one(text, fields):
+    assert validate(_SCHEMA, parse(text)) == [], "the schema leg must accept this document"
+    errors = validate(_SCHEMA, parse(text), [_PageSizeRule])
+    assert [e.message for e in errors] == [f"'{f}' has no `first` and no `last`" for f in fields]
 
 
 def _deprecated_usage_excess(documents: dict[str, str], ceilings: dict[str, int]) -> list[str]:
