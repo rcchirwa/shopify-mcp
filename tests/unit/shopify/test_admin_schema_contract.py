@@ -483,9 +483,19 @@ def test_each_connection_in_a_document_has_a_page_size(label):
             "query Q { a: products { nodes { variants { nodes { id } } } } }",
             ["products", "variants"],
         ),
+        (
+            'query Q($id: ID!, $c: String) { product(id: $id) { metafields(namespace: "n",'
+            " before: $c) { edges { node { id } } } } }",
+            ["metafields"],
+        ),
+        (
+            "mutation M($id: ID!) { productOptionUpdate(productId: $id, option: {id: $id})"
+            " { product { variants { nodes { id } } } } }",
+            ["variants"],
+        ),
         ("query Q { products(first: 1) { nodes { id } } }", []),
         ("query Q { products(last: 1) { nodes { id } } }", []),
-        # A plain list is not a connection: Shopify returns all of it without `first`.
+        # `options` is a plain list, not a connection: its `first` only shortens the list.
         ("query Q($id: ID!) { product(id: $id) { options { id } } }", []),
     ],
     ids=[
@@ -494,6 +504,8 @@ def test_each_connection_in_a_document_has_a_page_size(label):
         "in_a_fragment",
         "in_an_inline_fragment",
         "aliased_and_nested",
+        "only_other_arguments",
+        "in_a_mutation",
         "first",
         "last",
         "plain_list",
