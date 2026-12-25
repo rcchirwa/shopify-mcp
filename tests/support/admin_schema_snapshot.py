@@ -83,11 +83,15 @@ _HEADER_RE = re.compile(r"^# api_version: (\S+)  captured: (\d{4}-\d{2}-\d{2})$"
 # ---------------------------------------------------------------------------
 
 
-# A selection set (a brace, whitespace, then a name, a spread or a comment), or
-# text that starts with a GraphQL keyword and has a brace. A format string such
-# as "{name}" and prose such as "mutation failed" do not match.
+# Any one of: a selection set (a brace, whitespace, then a name, a spread or a
+# comment); a selection set inside another; a line that starts with a GraphQL
+# keyword and has a brace after it. "Hello {name}" and "mutation failed" do not
+# match. Other text with braces can match: that fails loudly, never silently.
 _LOOKS_LIKE_GRAPHQL_RE = re.compile(
-    r"\{\s+(?:\.\.\.|[#_A-Za-z])|\A\s*(?:query|mutation|subscription|fragment)\b[^{]*\{"
+    r"\{\s+(?:\.\.\.|[#_A-Za-z])"
+    r"|\{\s*[_A-Za-z][^{}]*\{"
+    r"|^\s*(?:query|mutation|subscription|fragment)\b[^{]*\{",
+    re.MULTILINE,
 )
 
 
@@ -131,9 +135,10 @@ def discover_documents(src_root: Path = SRC_ROOT, package: str = "shopify_mcp") 
 
     A constant with a syntax error is returned too, so that the contract suite
     fails on it by name. If the constant is a fragment, the entry has the name of
-    the fragment. A broken text that no longer looks like GraphQL (no selection
-    set and no leading keyword) is not returned; ``_DOCUMENT_FLOOR`` in the
-    contract suite then fails, without the name.
+    the fragment. A broken text that no longer looks like GraphQL (for example,
+    cut before its first brace) is not returned. If the constant is one of those
+    that ``_DOCUMENT_FLOOR`` counts, that check fails, without the name; a new
+    constant in this state is not reported here.
 
     Known blind spots, none present in the tree when this was written: a
     document written as a literal in a call, held in a local variable, assigned

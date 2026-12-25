@@ -73,6 +73,14 @@ def test_a_tool_that_catches_exception_cannot_hide_the_error():
         tool(FakeClient([{}]))
 
 
+def test_a_scripted_error_does_not_hide_a_broken_query():
+    """The check runs before the scripted response. If it ran after, each test of
+    an error reply would pass on a broken query."""
+    fc = FakeClient([RuntimeError("boom")])
+    with pytest.raises(UnpinnedQueryError):
+        fc.execute(UNKNOWN_FIELD, {})
+
+
 def test_paginate_checks_the_query_too():
     fc = FakeClient([{"product": None}])
     with pytest.raises(UnpinnedQueryError):
@@ -110,6 +118,13 @@ def test_an_exception_excuses_only_its_own_messages(name, query):
     """A valid query is refused as well: the exception is then out of date."""
     with pytest.raises(UnpinnedQueryError):
         FakeClient([{}], schema_exception=name).execute(query, {})
+
+
+def test_an_exception_does_not_excuse_an_additional_error():
+    name = "live-webhooks-guard-query-raises"
+    assert FakeClient([{}], schema_exception=name).execute("{ shop { name } }", {}) == {}
+    with pytest.raises(UnpinnedQueryError, match="'bogus'"):
+        FakeClient([{}], schema_exception=name).execute("{ shop { name } bogus }", {})
 
 
 # ---------- SERVED_DESPITE_DRIFT ----------

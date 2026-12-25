@@ -217,8 +217,20 @@ def test_a_constant_in_a_file_that_does_not_exist_yet_is_discovered_and_checked(
         "\n# A comment first.\nquery Broken {\n  shop { id }\n",
         "qurey Broken {\n  shop { id }\n}\n",
         "fragment Broken on Product {\n  id\n",
+        "# A comment first.\nquery Broken{shop",
+        "qurey Broken{shop{id}}",
+        "{shop{id}",
     ],
-    ids=["last-brace", "compact", "comment-first", "keyword-typo", "fragment"],
+    ids=[
+        "last-brace",
+        "compact",
+        "comment-first",
+        "keyword-typo",
+        "fragment",
+        "compact-comment-first",
+        "compact-keyword-typo",
+        "compact-anonymous",
+    ],
 )
 def test_text_that_looks_like_graphql_but_does_not_parse_is_kept(text):
     """Discovery once dropped such a constant without an error (Story 10.135)."""
