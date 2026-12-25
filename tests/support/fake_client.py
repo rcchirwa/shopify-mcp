@@ -23,6 +23,7 @@ from pydantic import SecretStr
 from shopify_mcp.client import ShopifyClient
 from shopify_mcp.settings import Settings
 from shopify_mcp.shopify._cache import ShopifyMetadataCache
+from tests.support.pinned_queries import SCHEMA_EXCEPTIONS, check_query
 
 
 def _default_test_settings() -> Settings:
@@ -59,6 +60,11 @@ class FakeClient:
     Responses are consumed in order. A response that is a `BaseException`
     instance is raised rather than returned, so tests can assert on
     exception-path handling in write-path tools.
+
+    Each query must parse and match the pinned Admin API schema (Story 10.135),
+    or ``execute`` raises ``UnpinnedQueryError``. A test that must send another
+    query names its entry in ``SCHEMA_EXCEPTIONS`` with ``schema_exception``. A
+    subclass that replaces ``execute`` does not get this check.
     """
 
     def __init__(
@@ -67,9 +73,11 @@ class FakeClient:
         settings: Settings | None = None,
         fetch_results: Iterable[Any] | None = None,
         metadata_cache: ShopifyMetadataCache | None = None,
+        schema_exception: str | None = None,
     ) -> None:
         self.responses: list[Any] = list(responses)
         self.calls: list[tuple[str, dict[str, Any] | None]] = []
+        self._schema_exception = SCHEMA_EXCEPTIONS[schema_exception] if schema_exception else None
         # Tools that consult client._settings (webhook allowlist, poll_job
         # backoff/timeout) need a real Settings here, not a sentinel.
         self._settings: Settings = settings or _default_test_settings()
@@ -91,6 +99,7 @@ class FakeClient:
         self.fetch_calls: list[tuple[str, int, bool]] = []
 
     def execute(self, query: str, variables: dict[str, Any] | None = None) -> Any:
+        check_query(query, self._schema_exception)
         self.calls.append((query, variables))
         if not self.responses:
             raise AssertionError("FakeClient: unexpected extra execute() call")

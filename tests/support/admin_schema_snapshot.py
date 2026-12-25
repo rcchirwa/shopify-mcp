@@ -6,7 +6,8 @@ runner (``tests/live/test_admin_schema_snapshot.py``) so the two can never
 disagree about which documents exist or how the snapshot is trimmed:
 
 - :func:`discover_documents` sweeps every module under ``src/shopify_mcp`` for
-  module-level UPPER_CASE string constants that parse into a GraphQL operation.
+  module-level UPPER_CASE string constants that hold a GraphQL operation, or
+  that look like GraphQL but do not parse.
   Repo-wide by construction, never a file list: operations live outside
   ``shopify/queries`` too (``tools/media/_graphql.py``, ``client.py``).
 - :func:`builder_documents` is the explicit registry for documents assembled at
@@ -82,11 +83,27 @@ _HEADER_RE = re.compile(r"^# api_version: (\S+)  captured: (\d{4}-\d{2}-\d{2})$"
 # ---------------------------------------------------------------------------
 
 
+# Any one of: a selection set (a brace, whitespace, then a name, a spread or a
+# comment); a selection set inside another; a line that starts with a GraphQL
+# keyword and has a brace after it. "Hello {name}" and "mutation failed" do not
+# match. Other text with braces can match: that fails loudly, never silently.
+_LOOKS_LIKE_GRAPHQL_RE = re.compile(
+    r"\{\s+(?:\.\.\.|[#_A-Za-z])"
+    r"|\{\s*[_A-Za-z][^{}]*\{"
+    r"|^\s*(?:query|mutation|subscription|fragment)\b[^{]*\{",
+    re.MULTILINE,
+)
+
+
 def _is_operation_document(text: str) -> bool:
+    """True for an operation, and for text that looks like GraphQL but does not parse.
+
+    A broken document is kept, not dropped: the contract suite then fails on it
+    by name, and :func:`generate_sdl` refuses it (Story 10.135)."""
     try:
         document = parse(text)
     except GraphQLError:
-        return False
+        return _LOOKS_LIKE_GRAPHQL_RE.search(text) is not None
     return any(isinstance(d, OperationDefinitionNode) for d in document.definitions)
 
 
@@ -116,10 +133,21 @@ def discover_documents(src_root: Path = SRC_ROOT, package: str = "shopify_mcp") 
     ``sys.path`` (it is for the installed package; the synthetic-module test
     prepends its ``tmp_path``).
 
+    A constant with a syntax error is returned too, so that the contract suite
+    fails on it by name. If the constant is a fragment, the entry has the name of
+    the fragment. A broken text that no longer looks like GraphQL (for example,
+    cut before its first brace) is not returned. If the constant is one of those
+    that ``_DOCUMENT_FLOOR`` counts, that check fails, without the name; a new
+    constant in this state is not reported here.
+
     Known blind spots, none present in the tree when this was written: a
-    document assigned by tuple unpacking, inside ``if``/``try``, to a
-    non-UPPER_CASE name, as a class attribute or dict value, or assembled at
-    call time outside :func:`builder_documents`."""
+    document written as a literal in a call, held in a local variable, assigned
+    by tuple unpacking, inside ``if``/``try``, to a non-UPPER_CASE name, as a
+    class attribute or dict value, or assembled at call time outside
+    :func:`builder_documents` (a builder that is not named ``_build_*``, or is
+    not in ``shopify.queries``). ``FakeClient.execute`` checks a query in one of
+    these forms when a test sends it (Story 10.135). It stays unseen if no test
+    sends it, or if tests send it only to another fake client."""
     by_text: dict[str, str] = {}
     for path in sorted((src_root / package).rglob("*.py")):
         parts = path.relative_to(src_root).with_suffix("").parts

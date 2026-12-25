@@ -211,13 +211,18 @@ def test_vanished_connection_on_a_later_page_keeps_every_earlier_page():
 
 
 @pytest.mark.parametrize(("path", "build_page", "vanished"), _VANISH_CASES)
-def test_fake_client_paginate_also_caps_on_a_vanished_connection(path, build_page, vanished):
+def test_fake_client_paginate_also_caps_on_a_vanished_connection(
+    path, build_page, vanished, request
+):
     """Every operations-layer test in the repo walks pages through FakeClient,
     so what that class does IS what the offline suite tests. It now borrows
     ShopifyClient.paginate outright rather than copying it — this proves the
     borrowed method really does drive FakeClient.execute, which is the one
     thing sharing the method could plausibly break."""
-    fc = FakeClient([build_page([{"id": "a"}], has_next=True, cursor="cur1"), vanished])
+    fc = FakeClient(
+        [build_page([{"id": "a"}], has_next=True, cursor="cur1"), vanished],
+        schema_exception=f"paginate-vanish-{request.node.callspec.id}",
+    )
     _, nodes, capped = fc.paginate(QUERY, {}, connection_path=path)
     assert capped is True
     assert nodes == [{"id": "a"}]
