@@ -76,7 +76,8 @@ def test_require_development_store_exits_when_partner_development_false(capsys):
                     "plan": {"partnerDevelopment": False},
                 }
             }
-        ]
+        ],
+        schema_exception="live-webhooks-guard-not-a-development-store",
     )
     with pytest.raises(SystemExit):
         live_webhooks.require_development_store(fc)
@@ -85,7 +86,10 @@ def test_require_development_store_exits_when_partner_development_false(capsys):
 
 
 def test_require_development_store_exits_when_plan_missing(capsys):
-    fc = FakeClient([{"shop": {"myshopifyDomain": "prod-store.myshopify.com"}}])
+    fc = FakeClient(
+        [{"shop": {"myshopifyDomain": "prod-store.myshopify.com"}}],
+        schema_exception="live-webhooks-guard-plan-missing",
+    )
     with pytest.raises(SystemExit):
         live_webhooks.require_development_store(fc)
 
@@ -99,7 +103,8 @@ def test_require_development_store_passes_when_partner_development_true():
                     "plan": {"partnerDevelopment": True},
                 }
             }
-        ]
+        ],
+        schema_exception="live-webhooks-guard-development-store",
     )
     live_webhooks.require_development_store(fc)
     assert fc.calls[0][0] == live_webhooks.SHOP_PLAN_QUERY
@@ -108,7 +113,7 @@ def test_require_development_store_passes_when_partner_development_true():
 def test_require_development_store_exits_cleanly_when_query_raises(capsys):
     """A transport/GraphQL failure must route through the same clean _fail
     path as every other guard, not propagate as a raw traceback."""
-    fc = FakeClient([RuntimeError("boom")])
+    fc = FakeClient([RuntimeError("boom")], schema_exception="live-webhooks-guard-query-raises")
     with pytest.raises(SystemExit):
         live_webhooks.require_development_store(fc)
     out = capsys.readouterr().out

@@ -85,6 +85,7 @@ from shopify_mcp.shopify.queries.products import UPDATE_PRODUCT
 from shopify_mcp.shopify.queries.webhooks import CREATE_WEBHOOK
 from tests.support.admin_schema_snapshot import (
     SNAPSHOT_PATH,
+    _is_operation_document,
     all_documents,
     builder_documents,
     discover_documents,
@@ -92,6 +93,8 @@ from tests.support.admin_schema_snapshot import (
     read_snapshot_header,
     snapshot_body,
 )
+from tests.support.pinned_queries import SERVED_DESPITE_DRIFT as _SERVED_DESPITE_DRIFT
+from tests.support.pinned_queries import pinned_schema
 from tests.support.tool_emitters import TOOL_EMITTERS
 
 _SNAPSHOT_TEXT = SNAPSHOT_PATH.read_text(encoding="utf-8")
@@ -108,24 +111,16 @@ _KNOWN_VENDOR_SCHEMA_ERRORS = [
 ]
 
 # Imported by test_nested_input_writes.py (Story 9.19). Keep the name.
-_SCHEMA = build_schema(_SNAPSHOT_TEXT, assume_valid=True)
+_SCHEMA = pinned_schema()
 
 _DOCUMENTS = all_documents()
 _LABEL_BY_TEXT = {text: label for label, text in _DOCUMENTS.items()}
 
-# 2026-09-16: 66 distinct constants (58 in shopify/queries, 7 in
-# tools/media/_graphql.py, 1 in client.py) + 10 builder outputs.
-_DOCUMENT_FLOOR = 76
-
-# Drift the validation leg reports on an operation Shopify has been confirmed
-# to serve anyway. {label: (reason, date last confirmed served live (ISO),
-# the exact validation error messages confirmed)}. The messages are pinned so an
-# entry excuses only the drift that was confirmed, not any new drift on the same
-# document. Empty on landing: every document matches the pinned schema. An
-# entry must be re-confirmed (and re-dated) whenever the snapshot is refreshed,
-# because a refresh is the only moment the fact can change; see
-# test_served_despite_drift_entries_are_dated_and_current.
-_SERVED_DESPITE_DRIFT: dict[str, tuple[str, str, tuple[str, ...]]] = {}
+# 2026-12-24: 71 distinct constants (63 in shopify/queries, 7 in
+# tools/media/_graphql.py, 1 in client.py) + 10 builder outputs. This is the
+# exact count, so that no document can disappear without a failure. Raise it
+# when you add a document.
+_DOCUMENT_FLOOR = 81
 
 # Deprecated usages across all documents, per coordinate, measured 2026-09-16
 # against 2026-01. They are the likeliest next removals, and the list lives in
@@ -160,8 +155,8 @@ def _operation(text: str) -> OperationDefinitionNode:
 def test_discovery_finds_at_least_the_pinned_number_of_documents():
     assert len(_DOCUMENTS) >= _DOCUMENT_FLOOR, (
         f"Expected at least {_DOCUMENT_FLOOR} GraphQL operations, discovered "
-        f"{len(_DOCUMENTS)}. {_DOCUMENT_FLOOR} is the count this suite shipped with "
-        "(Story 9.16), not a floor with independent meaning. If documents were "
+        f"{len(_DOCUMENTS)}. {_DOCUMENT_FLOOR} is the count of 2026-12-24 (Story 10.135), "
+        "not a floor with independent meaning. If documents were "
         "genuinely removed, lower it. Otherwise the discovery sweep is broken."
     )
 
@@ -212,6 +207,46 @@ def test_a_constant_in_a_file_that_does_not_exist_yet_is_discovered_and_checked(
     assert list(found) == ["probe_9_16.deep.new_queries.NEW_QUERY"]
     errors = validate(_SCHEMA, parse(found["probe_9_16.deep.new_queries.NEW_QUERY"]))
     assert any("notARealField" in str(e) for e in errors), errors
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "query Broken($id: ID!) { product(id: $id) { id }",
+        "mutation Broken{shop{id}",
+        "\n# A comment first.\nquery Broken {\n  shop { id }\n",
+        "qurey Broken {\n  shop { id }\n}\n",
+        "fragment Broken on Product {\n  id\n",
+    ],
+    ids=["last-brace", "compact", "comment-first", "keyword-typo", "fragment"],
+)
+def test_text_that_looks_like_graphql_but_does_not_parse_is_kept(text):
+    """Discovery once dropped such a constant without an error (Story 10.135)."""
+    assert _is_operation_document(text)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Not GraphQL at all",
+        "Hello {name}, {} is ready",
+        "The mutation may have landed",
+        "mutation failed before the connection closed",
+        '{ "json": 1 }',
+        "fragment Whole on Product { id }",
+    ],
+)
+def test_text_that_is_not_an_operation_is_not_a_document(text):
+    assert not _is_operation_document(text)
+
+
+@pytest.mark.parametrize("label", sorted(discover_documents()))
+def test_a_missing_brace_in_a_constant_does_not_hide_it(label):
+    """The parametrized checks below then fail with the name of the constant."""
+    head, _, tail = _DOCUMENTS[label].rpartition("}")
+    with pytest.raises(GraphQLError):
+        parse(head + tail)
+    assert _is_operation_document(head + tail)
 
 
 def test_every_query_builder_is_registered():
@@ -361,7 +396,8 @@ def _drift_message(label: str, errors: list) -> str:
         "non-existent, so if the document is valid it writes to the live store.\n"
         "If the snapshot is stale, refresh it (README: 'Refreshing the Admin API "
         "schema snapshot'). If Shopify serves the operation anyway, record it in "
-        "_SERVED_DESPITE_DRIFT with today's date and the confirmed error messages."
+        "SERVED_DESPITE_DRIFT (tests/support/pinned_queries.py) with today's date and the "
+        "confirmed error messages."
     )
 
 
