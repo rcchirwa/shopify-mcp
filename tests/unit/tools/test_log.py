@@ -159,8 +159,9 @@ def test_rotating_handler_is_configured(tmp_log):
     assert len(_log._logger.handlers) == 1
     handler = _log._logger.handlers[0]
     assert isinstance(handler, logging.handlers.RotatingFileHandler)
-    assert handler.maxBytes == _log._MAX_BYTES
-    assert handler.backupCount == _log._BACKUP_COUNT
+    # Literal values, not the module's constants. With maxBytes 0 the handler never rotates.
+    assert handler.maxBytes == 10 * 1024 * 1024
+    assert handler.backupCount == 5
 
 
 def test_logger_reinitializes_when_log_file_path_changes(tmp_path):
