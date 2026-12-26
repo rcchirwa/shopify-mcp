@@ -5,9 +5,10 @@ Story 10.74. The offline suite CANNOT answer this. `FakeClient` returns canned
 dicts and the real transport is built with `fetch_schema_from_transport=False`,
 so no offline test makes contact with Shopify's schema — the whole reason
 `PRODUCT_STATUS_VALUES` could sit three-valued against a four-value enum for
-the module's entire life without a single failing test. The offline drop-guard
-in tests/unit/tools/test_products.py catches a value being REMOVED from our
-tuple; only this runner catches one being ADDED to Shopify's.
+the module's entire life without a single failing test. Offline,
+test_get_products_status_filter_narrows_the_query in
+tests/unit/tools/test_products.py catches a value being REMOVED from our tuple;
+only this runner catches one being ADDED to Shopify's.
 
 READ-ONLY. Introspection and one filtered read. No mutation — deciding whether
 Shopify's business layer accepts a given status on write is deliberately NOT
