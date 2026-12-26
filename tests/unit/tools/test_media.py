@@ -1422,6 +1422,7 @@ def test_upload_real_fetch_bytes_redirect_is_fenced_end_to_end(monkeypatch):
         pytest.param("café_image.png", "caf__image.png", id="non-ascii-beside-underscore"),
         pytest.param("my photo.jpg", "my_photo.jpg", id="space"),
         pytest.param("a%00%00b.jpg", "a_b.jpg", id="run-becomes-one-underscore"),
+        pytest.param("%00a%00.jpg%00", "a_.jpg", id="edge-underscores-removed"),
         pytest.param("a" * 150 + ".jpg", "a" * 100, id="cut-at-100-characters"),
         pytest.param("%00%00%00", "upload.bin", id="nothing-left-falls-back"),
         pytest.param("", "upload.bin", id="empty-path-falls-back"),
