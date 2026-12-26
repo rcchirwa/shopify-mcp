@@ -23,7 +23,6 @@ from shopify_mcp.tools.inventory import (
     GET_PRODUCT_INVENTORY,
     SET_INVENTORY,
     UPDATE_INVENTORY_ITEM_TRACKED,
-    _level_qty,
 )
 from tests.support import CapturingServer, FakeClient, fenced
 
@@ -83,26 +82,6 @@ def _variant(vid, title, sku, levels, tracked=True):
             "inventoryLevels": {"nodes": levels},
         },
     }
-
-
-# ---- _level_qty helper ----
-
-
-def test_level_qty_returns_the_quantity_for_the_named_entry():
-    level = {"quantities": _quantities(on_hand=10, committed=7)}
-    assert _level_qty(level, "on_hand") == 10
-    assert _level_qty(level, "committed") == 7
-    assert _level_qty(level, "available") == 3
-
-
-def test_level_qty_returns_none_when_the_name_is_missing():
-    assert _level_qty({"quantities": [{"name": "available", "quantity": 10}]}, "on_hand") is None
-
-
-def test_level_qty_returns_none_on_empty_or_missing_quantities():
-    assert _level_qty({}, "on_hand") is None
-    assert _level_qty({"quantities": None}, "on_hand") is None
-    assert _level_qty({"quantities": []}, "on_hand") is None
 
 
 # ---- get_inventory ----
@@ -190,6 +169,18 @@ def test_get_inventory_falls_back_to_na_when_a_quantity_name_is_missing():
     )
     out = tools["get_inventory"](product_id="555")
     assert "— on-hand: 5 — committed: N/A — available: N/A" in out, out
+
+
+@pytest.mark.parametrize(
+    "quantities",
+    [{}, {"quantities": None}, {"quantities": []}],
+    ids=["absent", "null", "empty"],
+)
+def test_get_inventory_renders_na_when_a_level_has_no_quantities(quantities):
+    level = {**quantities, "location": {"id": "gid://shopify/Location/9", "name": "Main"}}
+    tools, fc = _build([_product_with_variants([_variant("300", "Weird", "W", [level])])])
+    out = tools["get_inventory"](product_id="555")
+    assert "— on-hand: N/A — committed: N/A — available: N/A" in out, out
 
 
 def test_get_inventory_handles_null_nested_fields_without_crashing():

@@ -913,98 +913,6 @@ def test_get_discount_codes_segment_name_trailing_backslash_is_escaped():
     assert _eligibility_line(out) == '    Eligibility: restricted to segment "VIP\\\\"'
 
 
-def test_get_discount_codes_whitespace_only_segment_name_reads_unnamed():
-    """Review fix (round 2): a segment name that is only spaces sanitizes to
-    an empty string — it must be counted as unnamed, not rendered as an empty
-    quoted segment (``segment ""``)."""
-    tools, fc = _build(
-        [
-            {
-                "discountNodes": {
-                    "nodes": [
-                        _discount_node("5001", "Blank Name", context=_context_segments("   "))
-                    ]
-                }
-            }
-        ]
-    )
-    out = tools["get_discount_codes"]()
-    assert _eligibility_line(out) == "    Eligibility: restricted to 1 unnamed segment"
-
-
-def test_get_discount_codes_zero_width_only_segment_name_reads_unnamed():
-    """Review fix (round 2): a segment name made only of zero-width
-    characters (ZWSP/ZWNJ/ZWJ/BOM) is invisible display text — it must read
-    the same as no name at all. Characters generated from escapes, never
-    typed literally, since a zero-width character in source is itself
-    invisible and easy to silently lose or duplicate."""
-    zero_width_only = "".join(
-        chr(c) for c in (0x200B, 0x200C, 0x200D, 0xFEFF)
-    )  # ZWSP, ZWNJ, ZWJ, BOM/ZWNBSP
-    tools, fc = _build(
-        [
-            {
-                "discountNodes": {
-                    "nodes": [
-                        _discount_node(
-                            "5001", "Invisible Name", context=_context_segments(zero_width_only)
-                        )
-                    ]
-                }
-            }
-        ]
-    )
-    out = tools["get_discount_codes"]()
-    assert _eligibility_line(out) == "    Eligibility: restricted to 1 unnamed segment"
-
-
-def test_get_discount_codes_word_joiner_only_segment_name_reads_unnamed():
-    """Review fix (round 3): U+2060 WORD JOINER is Unicode category Cf, same
-    as a ZWSP, but was never in the round-2 hand-picked codepoint list — a
-    name made only of it rendered as an empty-looking but non-empty NAMED
-    segment before the category-based fix below. Built from chr(), never
-    typed literally."""
-    tools, fc = _build(
-        [
-            {
-                "discountNodes": {
-                    "nodes": [
-                        _discount_node(
-                            "5001", "Word Joiner Name", context=_context_segments(chr(0x2060))
-                        )
-                    ]
-                }
-            }
-        ]
-    )
-    out = tools["get_discount_codes"]()
-    assert _eligibility_line(out) == "    Eligibility: restricted to 1 unnamed segment"
-
-
-def test_get_discount_codes_hangul_filler_only_segment_name_reads_unnamed():
-    """Review fix (round 4): U+3164 HANGUL FILLER is Unicode category Lo, not
-    Cf, so the round-3 Cf-only check missed it — `_untrusted.py` already
-    derives this exact non-Cf Default_Ignorable_Code_Point set (the Hangul
-    fillers, COMBINING GRAPHEME JOINER, variation selectors, ...) for the
-    same reason an invisible character matters there, so it is reused here
-    rather than re-derived. Built from chr(), never typed literally."""
-    tools, fc = _build(
-        [
-            {
-                "discountNodes": {
-                    "nodes": [
-                        _discount_node(
-                            "5001", "Hangul Filler Name", context=_context_segments(chr(0x3164))
-                        )
-                    ]
-                }
-            }
-        ]
-    )
-    out = tools["get_discount_codes"]()
-    assert _eligibility_line(out) == "    Eligibility: restricted to 1 unnamed segment"
-
-
 # C1 controls collapse to a single space (same treatment as a C0 control) via
 # `_WHITESPACE_RE`, not the Cf-category check below — a separate mechanism,
 # tested separately.
@@ -1084,6 +992,38 @@ def test_get_discount_codes_cf_format_characters_removed_from_segment_name(cf_ch
     )
     out = tools["get_discount_codes"]()
     assert _eligibility_line(out) == '    Eligibility: restricted to segment "VIPSegment"'
+
+
+# Each name is only spaces or only invisible characters, so nothing is left to
+# show. Generated with chr(), never typed: an invisible character in source is
+# easy to lose or duplicate.
+_NAMES_WITH_NOTHING_TO_SHOW = {
+    "SPACES": "   ",
+    "ZERO-WIDTH": "".join(chr(c) for c in (0x200B, 0x200C, 0x200D, 0xFEFF)),  # ZWSP ZWNJ ZWJ BOM
+    # Cf like ZWSP, but missing from the hand-picked list of review round 2.
+    "WORD-JOINER": chr(0x2060),
+    # Lo, not Cf: found only through `_untrusted.py`'s _NON_CF_DEFAULT_IGNORABLE.
+    "HANGUL-FILLER": chr(0x3164),
+}
+
+
+@pytest.mark.parametrize(
+    "name", _NAMES_WITH_NOTHING_TO_SHOW.values(), ids=list(_NAMES_WITH_NOTHING_TO_SHOW)
+)
+def test_get_discount_codes_segment_name_with_nothing_to_show_reads_unnamed(name):
+    """Review fix (rounds 2 to 4): such a name counts as unnamed. It is not
+    rendered as an empty quoted segment (``segment ""``)."""
+    tools, fc = _build(
+        [
+            {
+                "discountNodes": {
+                    "nodes": [_discount_node("5001", "Blank Name", context=_context_segments(name))]
+                }
+            }
+        ]
+    )
+    out = tools["get_discount_codes"]()
+    assert _eligibility_line(out) == "    Eligibility: restricted to 1 unnamed segment"
 
 
 def test_get_discount_codes_usage_limit_five_pins_exact_wording():

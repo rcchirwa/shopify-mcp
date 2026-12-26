@@ -22,7 +22,6 @@ name, description and input schema of the tool it wraps.
 """
 
 import asyncio
-import importlib
 import inspect
 from dataclasses import dataclass, field
 from typing import Any
@@ -612,7 +611,3 @@ def test_read_boundary_keeps_name_description_and_input_schema(module: Any) -> N
         assert listed[name].name == expected.name
         assert listed[name].description == expected.description
         assert listed[name].inputSchema == expected.inputSchema
-
-
-def test_the_errors_module_is_importable() -> None:
-    assert importlib.import_module("shopify_mcp.tools._errors")

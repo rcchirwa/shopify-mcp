@@ -44,6 +44,7 @@ from shopify_mcp.tools.media._graphql import (
 from shopify_mcp.tools.media._list import _render_media_list
 from shopify_mcp.tools.media._upload import (
     _download_image,
+    _filename_from_url,
     _format_bytes,
     _poll_media_ready,
     _upload_bytes_to_target,
@@ -1412,76 +1413,30 @@ def test_upload_real_fetch_bytes_redirect_is_fenced_end_to_end(monkeypatch):
 # ---------- _filename_from_url: character sanitization and length bounds ----------
 
 
-def test_filename_from_url_sanitizes_special_characters():
-    """Characters outside [a-zA-Z0-9._-] are replaced with underscores."""
-    from shopify_mcp.tools.media._upload import _filename_from_url
-
-    # Percent-encoded null becomes underscores
-    assert _filename_from_url("https://cdn.example.com/hero%00.exe.jpg") == "hero_.exe.jpg"
-    # Non-ASCII becomes underscores
-    assert _filename_from_url("https://cdn.example.com/café.jpg") == "caf_.jpg"
-    # Spaces become underscores
-    assert _filename_from_url("https://cdn.example.com/my photo.jpg") == "my_photo.jpg"
-
-
-def test_filename_from_url_enforces_length_cap():
-    """Filename exceeding the cap is truncated to 100 chars."""
-    from shopify_mcp.tools.media._upload import _filename_from_url
-
-    # Create a filename longer than 100 chars
-    long_name = "a" * 150 + ".jpg"
-    result = _filename_from_url(f"https://cdn.example.com/{long_name}")
-    assert len(result) <= 100
-    # Should be exactly 100 (truncated at 100, even if mid-extension)
-    assert len(result) == 100
-    assert result == "a" * 100
-
-
-def test_filename_from_url_falls_back_when_sanitized_to_empty():
-    """A name that sanitizes to empty (e.g., all special chars) falls back to 'upload.bin'."""
-    from shopify_mcp.tools.media._upload import _filename_from_url
-
-    # Just special characters
-    assert _filename_from_url("https://cdn.example.com/%00%00%00") == "upload.bin"
-    # Just spaces/hyphens
-    assert _filename_from_url("https://cdn.example.com/---") == "---"  # hyphens pass through
-    # Actually empty path
-    assert _filename_from_url("https://cdn.example.com/") == "upload.bin"
-
-
-def test_filename_from_url_preserves_extension():
-    """File extension survives sanitization for MIME type guessing."""
-    import mimetypes
-
-    from shopify_mcp.tools.media._upload import _filename_from_url
-
-    # Sanitized filename still has guessable extension
-    result = _filename_from_url("https://cdn.example.com/my photo.jpg")
-    guessed_type, _ = mimetypes.guess_type(result)
-    assert guessed_type == "image/jpeg"
-
-    # PNG extension preserved
-    result = _filename_from_url("https://cdn.example.com/café_image.png")
-    guessed_type, _ = mimetypes.guess_type(result)
-    assert guessed_type == "image/png"
-
-
-def test_filename_from_url_passes_ordinary_filenames_unchanged():
-    """Normal filenames like 'hero-shot.jpg' are byte-identically unchanged."""
-    from shopify_mcp.tools.media._upload import _filename_from_url
-
-    assert _filename_from_url("https://cdn.example.com/hero-shot.jpg") == "hero-shot.jpg"
-    assert _filename_from_url("https://cdn.example.com/image_1.2.png") == "image_1.2.png"
-    assert _filename_from_url("https://cdn.example.com/photo.JPEG") == "photo.JPEG"
-
-
-def test_filename_from_url_with_double_extension_normalized():
-    """Double extensions like '.exe.jpg' are handled safely."""
-    from shopify_mcp.tools.media._upload import _filename_from_url
-
-    # The whole name is preserved (no extension stripping), but special chars replaced
-    result = _filename_from_url("https://cdn.example.com/file%00.exe.jpg")
-    assert result == "file_.exe.jpg"
+@pytest.mark.parametrize(
+    ("url_name", "expected"),
+    [
+        pytest.param("hero%00.exe.jpg", "hero_.exe.jpg", id="encoded-nul"),
+        pytest.param("file%00.exe.jpg", "file_.exe.jpg", id="double-extension-kept"),
+        pytest.param("café.jpg", "caf_.jpg", id="non-ascii"),
+        pytest.param("café_image.png", "caf__image.png", id="non-ascii-beside-underscore"),
+        pytest.param("my photo.jpg", "my_photo.jpg", id="space"),
+        pytest.param("a%00%00b.jpg", "a_b.jpg", id="run-becomes-one-underscore"),
+        pytest.param("%00a%00.jpg%00", "a_.jpg", id="edge-underscores-removed"),
+        pytest.param("a" * 150 + ".jpg", "a" * 100, id="cut-at-100-characters"),
+        pytest.param("%00%00%00", "upload.bin", id="nothing-left-falls-back"),
+        pytest.param("", "upload.bin", id="empty-path-falls-back"),
+        pytest.param("---", "---", id="hyphens-only-do-not-fall-back"),
+        pytest.param("hero-shot.jpg", "hero-shot.jpg", id="hyphen-unchanged"),
+        pytest.param("image_1.2.png", "image_1.2.png", id="digits-and-dots-unchanged"),
+        pytest.param("photo.JPEG", "photo.JPEG", id="upper-case-unchanged"),
+    ],
+)
+def test_filename_from_url(url_name, expected):
+    """SEC-25: each run of characters outside [a-zA-Z0-9._-] becomes one
+    underscore, the edges lose their underscores, and the length is capped. The
+    extension stays, because the MIME type is guessed from it."""
+    assert _filename_from_url(f"https://cdn.example.com/{url_name}") == expected
 
 
 # ---------- helper-level coverage: _as_product_gid, _format_bytes ----------

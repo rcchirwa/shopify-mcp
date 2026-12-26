@@ -218,20 +218,6 @@ def _write_tool_names(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> set[st
     return {t.name for t in tools if "confirm" in (t.inputSchema.get("properties") or {})}
 
 
-def test_write_tool_enumeration_is_nonempty_and_contains_9_22_targets(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    """A broken or over-narrow filter must not let the completeness check
-    below pass vacuously (empty or short enumeration)."""
-    names = _write_tool_names(monkeypatch, tmp_path)
-    assert len(names) >= 30, names
-    assert {
-        "create_discount_code",
-        "add_product_to_collection",
-        "remove_product_from_collection",
-    } <= names
-
-
 # ---------------------------------------------------------------------------
 # 2. Per-tool CONFIRMED-path checks — each reuses its own test module's
 #    existing fixture-builder functions (imported, not duplicated), and

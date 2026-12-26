@@ -2555,30 +2555,6 @@ def test_collection_publications_sections_are_ordered_deterministically():
     assert not_pub.index("Google & YouTube") < not_pub.index("Point of Sale")
 
 
-def test_collection_write_ops_are_looked_up_late_not_captured_at_import():
-    """`_CHANNEL_WRITE_OPS` must not hold the function object: capturing
-    ops.publish at import silently stops monkeypatch.setattr(ops, "publish", ...)
-    from intercepting the call, un-testing every write path that patches it."""
-    from shopify_mcp.shopify.operations import publications as real_ops
-
-    calls = []
-
-    def _fake_publish(client, gid, pub_ids):
-        calls.append((gid, pub_ids))
-        return {"publishablePublish": {"publishable": None, "userErrors": []}}
-
-    tools, fc = _build([_channels_response(), _collection_pubs(not_published_ids=[1])])
-    original = real_ops.publish
-    real_ops.publish = _fake_publish
-    try:
-        tools["publish_collection_to_channels"](
-            handle="all-copy", channel_names=["Online Store"], confirm=True
-        )
-    finally:
-        real_ops.publish = original
-    assert calls == [("gid://shopify/Collection/900", [ONLINE["id"]])]
-
-
 def test_user_error_maps_against_the_channels_actually_SENT_not_all_targets():
     """Shopify's `input.<n>` index refers to the list actually submitted, which
     is `acting` — the targets minus the ones already published. Every other

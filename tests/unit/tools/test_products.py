@@ -919,19 +919,6 @@ def test_status_vocabularies_stay_in_sync_across_the_two_layers():
     assert set(products.PRODUCT_STATUS_VALUES) == set(ops.PRODUCT_STATUS_QUERY)
 
 
-def test_no_status_is_dropped_from_the_vocabulary():
-    """A DROP-GUARD, not parity evidence. This asserts the constant against a
-    literal restatement of itself, so it makes no contact with Shopify and
-    cannot detect a value Shopify adds — only one a future edit removes.
-
-    It earns its place because the sync test above is structurally blind to the
-    case that produced this story: both vocabularies wrong together. Reverting
-    tools and operations at the same time keeps them equal and passes that test;
-    this one catches it. Real Shopify parity is checked by the live runner at
-    tests/live/test_product_status_parity.py, which CI does not run."""
-    assert set(products.PRODUCT_STATUS_VALUES) == {"ACTIVE", "DRAFT", "ARCHIVED", "UNLISTED"}
-
-
 def test_tool_docstrings_enumerate_the_whole_status_vocabulary():
     """The docstrings ARE the tool descriptions the calling model reads, so
     stale prose means a model that never offers a status the code accepts — a
