@@ -631,6 +631,13 @@ def test_backoff_delay_cap_enforced():
     assert _backoff_delay(100, base=0.5, cap=5.0, jitter=False) == 5.0
 
 
+@pytest.mark.parametrize("error", [ShopifyError, TransientShopifyError])
+def test_client_errors_are_caught_as_runtime_error(error):
+    """A caller that catches RuntimeError must keep catching both error families."""
+    with pytest.raises(RuntimeError):
+        raise error("boom")
+
+
 # ===========================================================================
 # execute() retry logic
 # ===========================================================================
