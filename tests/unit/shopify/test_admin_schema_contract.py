@@ -83,6 +83,7 @@ from shopify_mcp.shopify.operations import publications as publication_ops
 from shopify_mcp.shopify.operations import webhooks as webhook_ops
 from shopify_mcp.shopify.queries.products import UPDATE_PRODUCT
 from shopify_mcp.shopify.queries.webhooks import CREATE_WEBHOOK
+from tests.support import admin_schema_snapshot
 from tests.support.admin_schema_snapshot import (
     SNAPSHOT_PATH,
     _is_operation_document,
@@ -91,6 +92,7 @@ from tests.support.admin_schema_snapshot import (
     discover_documents,
     generate_sdl,
     read_snapshot_header,
+    scan_for_unseen_queries,
     snapshot_body,
 )
 from tests.support.pinned_queries import SERVED_DESPITE_DRIFT as _SERVED_DESPITE_DRIFT
@@ -279,6 +281,154 @@ def test_every_query_builder_is_registered():
         f"{unregistered} build GraphQL at call time but have no entry in "
         "tests/support/admin_schema_snapshot.py:builder_documents()"
     )
+
+
+# ---- Story 10.136: no query in the source is out of reach of discovery --------
+
+
+def test_every_query_in_the_source_is_checked():
+    """A query that discovery cannot see, and that no test sends, has no check at all."""
+    seen, unseen = scan_for_unseen_queries()
+    assert unseen == [], (
+        "These strings look like GraphQL, but the contract suite does not check them. "
+        "Assign the query to an UPPER_CASE name at module level (not in server.py or "
+        "__main__.py), or put the text in a _build_* function in shopify.queries and "
+        "add that to builder_documents(). If it is not a query, reword it:\n" + "\n".join(unseen)
+    )
+    missed = [label for label, text in discover_documents().items() if text not in seen]
+    assert missed == [], f"the scan did not find {missed}; does it still read the source?"
+
+
+def test_the_scan_reads_the_strings_in_each_file_with_a_constant(monkeypatch):
+    """With no constant excused, the scan reports each of these files. So the test
+    above cannot pass because the scan does not read the strings in a file."""
+    files = {label.rpartition(".")[0].replace(".", "/") for label in discover_documents()}
+    monkeypatch.setattr(admin_schema_snapshot, "_constant_documents", lambda *_: {})
+    _seen, unseen = scan_for_unseen_queries()
+    reported = {problem.partition(".py:")[0].removesuffix("/__init__") for problem in unseen}
+    assert files <= reported, f"no string that looks like GraphQL in {files - reported}"
+
+
+def test_the_builder_exception_is_needed():
+    """Without the exception, the scan reports the strings in the registered builders."""
+    builders = {label.partition("[")[0] for label in builder_documents()}
+    paths = {builder.rpartition(".")[0].replace(".", "/") + ".py" for builder in builders}
+    _seen, unseen = scan_for_unseen_queries(builders=())
+    assert paths & {problem.partition(":")[0] for problem in unseen}, unseen
+
+
+_BAD = "query Q { shop { notARealField } }"
+
+
+@pytest.fixture
+def scan_source(tmp_path, monkeypatch):
+    """Scan a package that has the given source in one module."""
+    package = tmp_path / "probe_10_136"
+    package.mkdir()
+    (package / "__init__.py").write_text("", encoding="utf-8")
+    monkeypatch.syspath_prepend(str(tmp_path))
+
+    def scan(source: str, file: str = "new.py") -> tuple[set[str], list[str]]:
+        (package / file).write_text(source, encoding="utf-8")
+        builders = ("probe_10_136.new._build_registered", "probe_10_136.other._build_other")
+        return scan_for_unseen_queries(tmp_path, "probe_10_136", builders)
+
+    yield scan
+    for name in [m for m in sys.modules if m.startswith("probe_10_136")]:
+        del sys.modules[name]
+
+
+@pytest.mark.parametrize(
+    ("source", "line"),
+    [
+        (f'"""Doc."""\n\nnot_upper = "{_BAD}"\n', 3),
+        ('class Holder:\n    query = "query Broken { shop { id }"\n', 2),
+        (f'def send(client):\n    return client.execute("{_BAD}")\n', 2),
+        (f'def send(client):\n    client.execute("{_BAD}")\n', 2),
+        (f'def send(client):\n    return client.execute(\n        """\n{_BAD}\n"""\n    )\n', 3),
+        (f'def send(client):\n    query = "{_BAD}"\n    return client.execute(query)\n', 2),
+        (f'FIRST, SECOND = "{_BAD}", 1\n', 1),
+        (f'if True:\n    QUERY = "{_BAD}"\n', 2),
+        (f'try:\n    QUERY = "{_BAD}"\nfinally:\n    pass\n', 2),
+        (f'QUERIES = {{"q": "{_BAD}"}}\n', 1),
+        (f'def _build_other():\n    return "{_BAD}"\n', 2),
+        ('def make(field):\n    return f"query Q {{ shop {{ {field} }} }}"\n', 2),
+        (f'QUERY = "query Good {{ shop {{ id }} }}" if True else "{_BAD}"\n', 1),
+        ('QUERY = "query Q { shop { id } } ".strip()\n', 1),
+        (f'def send(client, query="{_BAD}"):\n    return client.execute(query)\n', 1),
+    ],
+    ids=[
+        "lower-case-name",
+        "class-attribute",
+        "literal-in-a-call",
+        "literal-in-a-call-statement",
+        "literal-on-many-lines",
+        "local-variable",
+        "tuple-unpacking",
+        "inside-if",
+        "inside-try",
+        "dict-value",
+        "builder-not-registered",
+        "f-string",
+        "other-branch-of-a-constant",
+        "constant-that-changes-its-literal",
+        "default-argument",
+    ],
+)
+def test_a_query_that_discovery_cannot_see_is_reported_with_its_line(scan_source, source, line):
+    _seen, unseen = scan_source(source)
+    assert len(unseen) == 1, unseen
+    assert unseen[0].startswith(f"probe_10_136/new.py:{line}: "), unseen
+
+
+def test_the_scan_reads_the_files_that_discovery_does_not(scan_source, monkeypatch):
+    """Discovery skips ``server.py`` and ``__main__.py``, so a constant there has no check."""
+    monkeypatch.setattr(admin_schema_snapshot, "_EXCLUDED_MODULES", {"probe_10_136.new"})
+    source = f'QUERY = "{_BAD}"\n'
+    assert scan_source(source) == (set(), [f"probe_10_136/new.py:1: {source.strip()}"])
+
+
+def test_the_scan_reads_a_package_file(scan_source):
+    _seen, unseen = scan_source(f'query = "{_BAD}"\n', file="__init__.py")
+    assert len(unseen) == 1 and unseen[0].startswith("probe_10_136/__init__.py:1: "), unseen
+
+
+@pytest.mark.parametrize(
+    ("source", "documents"),
+    [
+        (f'"""Module: {_BAD}"""\n\ndef tool():\n    """Send {{id, options[{{id}}]}}."""\n', 0),
+        ('QUERY = "query Q { shop { id } }"\n', 1),
+        ('QUERY: str = "query Q { shop { id } }"\n', 1),
+        (
+            'FIELDS = "fragment F on Shop { id }"\nQUERY = "query Q { shop { ...F } }" + FIELDS\n',
+            1,
+        ),
+        ('FIELD = "id"\nQUERY = f"query Q {{ shop {{ {FIELD} }} }}"\n', 1),
+        (
+            'def _build_registered():\n    return "query Q { shop { id } }"\n'
+            "QUERY = _build_registered()\n",
+            1,
+        ),
+        ('BODY = "{ shop { id } }"\nQUERY = "query Q " + BODY\n', 2),
+        ('def _build_registered():\n    return "query Q { shop { id } }"\n', 0),
+        ('ERROR = "mutation failed"\nHELLO = "Hello {name}"\n', 0),
+    ],
+    ids=[
+        "docstring",
+        "constant",
+        "annotated-constant",
+        "joined-constant",
+        "f-string-constant",
+        "constant-from-a-builder",
+        "constant-from-a-constant",
+        "registered-builder",
+        "prose",
+    ],
+)
+def test_a_query_that_is_checked_is_not_reported(scan_source, source, documents):
+    seen, unseen = scan_source(source)
+    assert unseen == []
+    assert len(seen) == documents, seen
 
 
 # ===========================================================================

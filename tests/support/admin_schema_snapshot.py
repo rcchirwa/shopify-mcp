@@ -1,6 +1,6 @@
 """Generate and discover the Admin API schema snapshot the contract suite checks (Story 9.16).
 
-Three pieces, shared by the offline contract test
+Four pieces, shared by the offline contract test
 (``tests/unit/shopify/test_admin_schema_contract.py``) and the live refresh
 runner (``tests/live/test_admin_schema_snapshot.py``) so the two can never
 disagree about which documents exist or how the snapshot is trimmed:
@@ -12,6 +12,8 @@ disagree about which documents exist or how the snapshot is trimmed:
   ``shopify/queries`` too (``tools/media/_graphql.py``, ``client.py``).
 - :func:`builder_documents` is the explicit registry for documents assembled at
   call time, which no constant sweep can see.
+- :func:`scan_for_unseen_queries` reads the source and reports each string that
+  looks like GraphQL and is in neither of the two.
 - :func:`generate_sdl` trims a full introspected schema down to exactly what
   those documents reach, as deterministic SDL.
 
@@ -26,7 +28,7 @@ the one place the runner reads its introspection flags from.
 import ast
 import importlib
 import re
-from collections.abc import Iterable
+from collections.abc import Collection, Iterable
 from pathlib import Path
 from typing import Any
 
@@ -107,6 +109,15 @@ def _is_operation_document(text: str) -> bool:
     return any(isinstance(d, OperationDefinitionNode) for d in document.definitions)
 
 
+def _assigned_names(node: ast.stmt) -> set[str]:
+    """The plain names that the statement ``node`` assigns, else an empty set."""
+    if isinstance(node, ast.Assign):
+        return {t.id for t in node.targets if isinstance(t, ast.Name)}
+    if isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name):
+        return {node.target.id}
+    return set()
+
+
 def _module_level_assignments(path: Path) -> set[str]:
     """Names ASSIGNED at module level, i.e. defined here rather than imported.
 
@@ -114,13 +125,29 @@ def _module_level_assignments(path: Path) -> set[str]:
     import the ``shopify/queries/*`` constants, so the same document is visible
     from up to three modules but is assigned in exactly one."""
     tree = ast.parse(path.read_text(encoding="utf-8"))
-    names: set[str] = set()
-    for node in tree.body:
-        if isinstance(node, ast.Assign):
-            names.update(t.id for t in node.targets if isinstance(t, ast.Name))
-        elif isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name):
-            names.add(node.target.id)
-    return names
+    return {name for node in tree.body for name in _assigned_names(node)}
+
+
+def _module_name(path: Path, src_root: Path) -> str:
+    parts = path.relative_to(src_root).with_suffix("").parts
+    return ".".join(parts[:-1] if parts[-1] == "__init__" else parts)
+
+
+def _constant_documents(path: Path, module_name: str) -> dict[str, str]:
+    """``{NAME: document}`` for each UPPER_CASE operation that one module assigns."""
+    if module_name in _EXCLUDED_MODULES:
+        return {}
+    module = importlib.import_module(module_name)
+    values = {
+        name: getattr(module, name, None)
+        for name in sorted(_module_level_assignments(path))
+        if name.isupper()
+    }
+    return {
+        name: value
+        for name, value in values.items()
+        if isinstance(value, str) and _is_operation_document(value)
+    }
 
 
 def discover_documents(src_root: Path = SRC_ROOT, package: str = "shopify_mcp") -> dict[str, str]:
@@ -140,30 +167,83 @@ def discover_documents(src_root: Path = SRC_ROOT, package: str = "shopify_mcp") 
     that ``_DOCUMENT_FLOOR`` counts, that check fails, without the name; a new
     constant in this state is not reported here.
 
-    Known blind spots, none present in the tree when this was written: a
-    document written as a literal in a call, held in a local variable, assigned
-    by tuple unpacking, inside ``if``/``try``, to a non-UPPER_CASE name, as a
-    class attribute or dict value, or assembled at call time outside
-    :func:`builder_documents` (a builder that is not named ``_build_*``, or is
-    not in ``shopify.queries``). ``FakeClient.execute`` checks a query in one of
-    these forms when a test sends it (Story 10.135). It stays unseen if no test
-    sends it, or if tests send it only to another fake client."""
+    This function does not see a document written as a literal in a call, held in
+    a local variable, assigned by tuple unpacking, inside ``if``/``try``, to a
+    non-UPPER_CASE name, as a class attribute or dict value, or assembled at call
+    time outside :func:`builder_documents` (a builder that is not named
+    ``_build_*``, or is not in ``shopify.queries``).
+    :func:`scan_for_unseen_queries` reports each of these forms (Story 10.136),
+    and its docstring lists what stays unseen."""
     by_text: dict[str, str] = {}
     for path in sorted((src_root / package).rglob("*.py")):
-        parts = path.relative_to(src_root).with_suffix("").parts
-        if parts[-1] == "__init__":
-            parts = parts[:-1]
-        module_name = ".".join(parts)
-        if module_name in _EXCLUDED_MODULES:
-            continue
-        module = importlib.import_module(module_name)
-        for name in sorted(_module_level_assignments(path)):
-            if not name.isupper():
-                continue
-            value = getattr(module, name, None)
-            if isinstance(value, str) and _is_operation_document(value):
-                by_text.setdefault(value, f"{module_name}.{name}")
+        module_name = _module_name(path, src_root)
+        for name, value in _constant_documents(path, module_name).items():
+            by_text.setdefault(value, f"{module_name}.{name}")
     return {label: text for text, label in by_text.items()}
+
+
+def scan_for_unseen_queries(
+    src_root: Path = SRC_ROOT,
+    package: str = "shopify_mcp",
+    builders: Collection[str] | None = None,
+) -> tuple[set[str], list[str]]:
+    """Return the constant documents that the scan read, and a problem for each unseen query.
+
+    The scan reads each string literal in the source, by position (Story
+    10.136). A literal that looks like GraphQL is a problem, with its file and
+    line, unless it is:
+
+    - a docstring, or another string that is a statement by itself;
+    - in the assignment of a constant that :func:`discover_documents` checks, and
+      part of the text of that constant. Code that changes the literal (for
+      example ``textwrap.dedent``) makes it a problem: assign the plain text;
+    - in a builder in ``builders`` (``<module>.<function>``, by default those in
+      :func:`builder_documents`): the suite checks its output. A literal that
+      the registered variants do not use is not reported. The exception does not
+      include a helper that the builder calls.
+
+    Not seen:
+
+    - a query of which no literal looks like GraphQL alone: ``"query " + body``,
+      or small parts in ``%``, ``str.format``, ``"".join`` or an f-string;
+    - a query that code makes from a checked constant (``QUERY.replace(...)``,
+      ``QUERY + more``), and a valid fragment that is written alone;
+    - a query that is read from a file, or is a bytes literal.
+
+    ``FakeClient.execute`` checks such a query when a test sends it (Story
+    10.135)."""
+    if builders is None:
+        builders = {label.partition("[")[0] for label in builder_documents()}
+    seen: set[str] = set()
+    unseen: list[str] = []
+    for path in sorted((src_root / package).rglob("*.py")):
+        module_name = _module_name(path, src_root)
+        constants = _constant_documents(path, module_name)
+        source = path.read_text(encoding="utf-8")
+        tree = ast.parse(source)
+        ignored = {id(node.value) for node in ast.walk(tree) if isinstance(node, ast.Expr)}
+        text_of: dict[int, str] = {}
+        for statement in tree.body:
+            if (
+                isinstance(statement, ast.FunctionDef)
+                and f"{module_name}.{statement.name}" in builders
+            ):
+                ignored.update(id(node) for node in ast.walk(statement))
+            for name in _assigned_names(statement) & constants.keys():
+                seen.add(constants[name])
+                text_of.update((id(node), constants[name]) for node in ast.walk(statement))
+        problems: set[int] = set()  # the parts of an f-string can share one line
+        for node in ast.walk(tree):
+            if not (isinstance(node, ast.Constant) and isinstance(node.value, str)):
+                continue
+            if id(node) in ignored or not _is_operation_document(node.value):
+                continue
+            if node.value not in text_of.get(id(node), ""):
+                problems.add(node.lineno)
+        where = path.relative_to(src_root).as_posix()
+        lines = source.split("\n")
+        unseen.extend(f"{where}:{n}: {lines[n - 1].strip()}" for n in sorted(problems))
+    return seen, unseen
 
 
 def builder_documents() -> dict[str, str]:
