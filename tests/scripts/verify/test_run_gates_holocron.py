@@ -475,7 +475,7 @@ def test_every_test_yml_step_has_explicit_classification():
     assert [(step["job"], step["step"], step["run"]) for step in classified] == expected
     assert all(step["reason"] for step in classified if not step["run"])
     assert {job: len(commands) for job, commands in jobs.items()} == {
-        "offline-tests": 3,
+        "offline-tests": 4,
         "lint": 5,
         "dependency-audit": 3,
     }

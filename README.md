@@ -181,7 +181,8 @@ takes no test paths: `pyproject.toml` scopes discovery to `tests/`, and
 need real store credentials. Run those deliberately with `pytest tests/live`:
 
 ```bash
-coverage run -m pytest -v
+coverage run -m pytest -v -n auto   # one pytest-xdist worker per core
+coverage combine                    # each worker writes its own data file
 coverage report --fail-under=100
 ruff check .
 ruff format --check .   # or `ruff format .` to apply fixes

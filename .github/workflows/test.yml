@@ -62,7 +62,18 @@ jobs:
         # back tests/live. Don't "simplify" that into an --ignore=tests/live
         # here or in pyproject.toml — a relative --ignore resolves against the
         # invocation directory, not the rootdir.
-        run: coverage run -m pytest -v
+        #
+        # `-n auto` runs the suite on one pytest-xdist worker per core. Four
+        # fifths of the suite's time is in the script tests under
+        # tests/scripts/, which each build a real git repository, so the time
+        # cannot be deleted, only run side by side. The workers are child
+        # processes: [tool.coverage.run] in pyproject.toml measures them
+        # (`patch = ["subprocess"]`), each writes its own data file, and
+        # `coverage combine` joins the files for the report step below. Do not
+        # drop the combine line: the report would then find no data and fail.
+        run: |
+          coverage run -m pytest -v -n auto
+          coverage combine
       - name: Enforce 100% coverage
         # `coverage report` prints the per-file table plus TOTAL percentage.
         # `--fail-under=100` exits non-zero if TOTAL drops below 100%, failing

@@ -51,6 +51,10 @@ dev = [
     # sit above the fix, not just below the next major.
     "pytest>=9.0.3,<10",
     "coverage>=7,<8",
+    # Runs the suite on every core (`-n auto`). The time is in the script tests,
+    # which each build a real git repository; they cannot be made cheaper, only
+    # run side by side.
+    "pytest-xdist>=3.6,<4",
     "ruff>=0.6,<1",
     "mypy>=1.11,<2",
     "types-requests>=2.31,<3",
@@ -116,6 +120,13 @@ testpaths = ["tests"]
 # `scripts` holds the helper scripts ported from Holocron (arrival, worktree sweep,
 # ci_venvs, run_gates); they are held to the same 100% gate.
 source = ["shopify_mcp", "scripts"]
+# The suite runs on pytest-xdist workers (`-n auto`), which are child processes.
+# `patch = ["subprocess"]` starts coverage in every Python child, and each
+# process writes its own data file, so `coverage combine` must run before
+# `coverage report`. Without this the workers are not measured and the 100%
+# gate reads close to 0%.
+patch = ["subprocess"]
+parallel = true
 # The flat layout expressed "entry points aren't unit tested" by leaving
 # `shopify_mcp` (the old entry-point module) out of the `source` list above.
 # Folding seven names into one means that carve-out has to be an explicit omit.
