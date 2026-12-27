@@ -65,12 +65,15 @@ jobs:
         #
         # `-n auto` runs the suite on one pytest-xdist worker per core. Four
         # fifths of the suite's time is in the script tests under
-        # tests/scripts/, which each build a real git repository, so the time
-        # cannot be deleted, only run side by side. The workers are child
+        # tests/scripts/, which each build a real git repository. Running
+        # them side by side is the cheapest way to cut that time; a cheaper
+        # repository setup has not been measured. The workers are child
         # processes: [tool.coverage.run] in pyproject.toml measures them
         # (`patch = ["subprocess"]`), each writes its own data file, and
-        # `coverage combine` joins the files for the report step below. Do not
-        # drop the combine line: the report would then find no data and fail.
+        # `coverage combine` joins the files for the report step below.
+        # `coverage report` also combines the files it finds, so the combine
+        # line is not what makes the report work. Keep it: it makes the join
+        # a step of its own, with its own exit status.
         # `coverage erase` comes first because combine joins every data file
         # it finds: a file that an earlier, stopped run left behind would be
         # counted as coverage of this tree. CI starts clean, but run_gates.py

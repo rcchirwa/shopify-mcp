@@ -1081,8 +1081,9 @@ def test_fetch_bytes_retries_all_retryable_statuses(status, no_sleep, monkeypatc
     client = _make_client()
     responses = [_FakeHTTPResp(status), _FakeHTTPResp(200, b"ok", {"Content-Type": "image/png"})]
     monkeypatch.setattr(sc.requests, "get", lambda *a, **k: responses.pop(0))
-    body, _ct = client.fetch_bytes("https://cdn.example/x.png", max_size=1000)
+    body, ct = client.fetch_bytes("https://cdn.example/x.png", max_size=1000)
     assert body == b"ok"
+    assert ct == "image/png"
     assert len(no_sleep) == 1
 
 
@@ -1565,6 +1566,7 @@ def test_s1067_transport_protocol_error_is_caught_and_bounded():
         client.execute("query { __typename }")
     msg = str(exc_info.value)
     assert "protocol error" in msg
+    assert len(msg) <= REFLECT_MAX_LEN
     assert body[: REFLECT_MAX_LEN + 1] not in msg
 
 

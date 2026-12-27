@@ -153,28 +153,32 @@ def test_vendor_and_type_reads_pass_exactly_these_arguments(query, lookup):
 
 def test_read_product_category():
     fc = FakeClient([{"product": {"id": "g", "category": {"id": "c"}}}])
-    ops.read_product_category(fc, "gid://shopify/Product/5")
+    out = ops.read_product_category(fc, "gid://shopify/Product/5")
+    assert out["product"]["category"]["id"] == "c"
     assert fc.calls[0][0] == q.GET_PRODUCT_CATEGORY
     assert fc.calls[0][1] == {"id": "gid://shopify/Product/5"}
 
 
 def test_read_product_by_handle_min():
     fc = FakeClient([{"productByHandle": {"id": "gid://shopify/Product/9"}}])
-    ops.read_product_by_handle_min(fc, "cool-tee")
+    out = ops.read_product_by_handle_min(fc, "cool-tee")
+    assert out["productByHandle"]["id"] == "gid://shopify/Product/9"
     assert fc.calls[0][0] == q.GET_PRODUCT_BY_HANDLE_MIN
     assert fc.calls[0][1] == {"handle": "cool-tee"}
 
 
 def test_search_taxonomy_categories():
     fc = FakeClient([{"taxonomy": {"categories": {"nodes": [{"id": "t"}]}}}])
-    ops.search_taxonomy_categories(fc, "shirts")
+    out = ops.search_taxonomy_categories(fc, "shirts")
+    assert out["taxonomy"]["categories"]["nodes"] == [{"id": "t"}]
     assert fc.calls[0][0] == q.TAXONOMY_SEARCH
     assert fc.calls[0][1] == {"search": "shirts"}
 
 
 def test_read_taxonomy_category_attributes():
     fc = FakeClient([{"node": {"id": "t"}}])
-    ops.read_taxonomy_category_attributes(fc, "gid://shopify/TaxonomyCategory/aa-1")
+    out = ops.read_taxonomy_category_attributes(fc, "gid://shopify/TaxonomyCategory/aa-1")
+    assert out == {"node": {"id": "t"}}
     assert fc.calls == [
         (q.TAXONOMY_CATEGORY_ATTRIBUTES, {"id": "gid://shopify/TaxonomyCategory/aa-1"})
     ]
@@ -208,23 +212,26 @@ def test_create_metaobject():
 
 def test_read_product_snapshot_by_id_uses_passed_query():
     fc = FakeClient([{"product": {"id": "g", "vendor": "Nike"}}])
-    ops.read_product_snapshot_by_id(fc, q.GET_PRODUCT_VENDOR, "gid://shopify/Product/5")
+    out = ops.read_product_snapshot_by_id(fc, q.GET_PRODUCT_VENDOR, "gid://shopify/Product/5")
+    assert out["product"]["vendor"] == "Nike"
     assert fc.calls[0][0] == q.GET_PRODUCT_VENDOR
     assert fc.calls[0][1] == {"id": "gid://shopify/Product/5"}
 
 
 def test_read_product_snapshot_by_handle_uses_passed_query():
     fc = FakeClient([{"productByHandle": {"id": "g", "productType": "Tee"}}])
-    ops.read_product_snapshot_by_handle(fc, q.GET_PRODUCT_TYPE_BY_HANDLE, "h")
+    out = ops.read_product_snapshot_by_handle(fc, q.GET_PRODUCT_TYPE_BY_HANDLE, "h")
+    assert out["productByHandle"]["productType"] == "Tee"
     assert fc.calls[0][0] == q.GET_PRODUCT_TYPE_BY_HANDLE
     assert fc.calls[0][1] == {"handle": "h"}
 
 
 def test_read_product_media_and_variant_media():
     fc = FakeClient([{"product": {"id": "g", "media": {"nodes": []}}}])
-    ops.read_product_media_and_variant_media(
+    out = ops.read_product_media_and_variant_media(
         fc, "gid://shopify/Product/5", media_first=50, media_after=None
     )
+    assert out["product"]["id"] == "g"
     assert fc.calls[0][0] == q.GET_PRODUCT_MEDIA_AND_VARIANT_MEDIA
     assert fc.calls[0][1] == {
         "id": "gid://shopify/Product/5",
@@ -235,9 +242,10 @@ def test_read_product_media_and_variant_media():
 
 def test_read_product_media_page():
     fc = FakeClient([{"product": {"id": "g", "media": {"nodes": []}}}])
-    ops.read_product_media_page(
+    out = ops.read_product_media_page(
         fc, "gid://shopify/Product/5", media_first=50, media_after="cursor-x"
     )
+    assert out["product"]["id"] == "g"
     assert fc.calls[0][0] == q.GET_PRODUCT_MEDIA_PAGE
     assert fc.calls[0][1] == {
         "id": "gid://shopify/Product/5",
@@ -337,7 +345,8 @@ def test_resolve_metafields_batch_builds_and_executes():
         },
     ]
     fc = FakeClient([{"e0": {"id": "gid://shopify/Metafield/1"}, "e1": {"metafield": None}}])
-    ops.resolve_metafields_batch(fc, classified)
+    out = ops.resolve_metafields_batch(fc, classified)
+    assert out["e0"]["id"] == "gid://shopify/Metafield/1"
     assert "BatchResolveMetafields" in fc.calls[0][0]
     assert fc.calls[0][1]["id0"] == "gid://shopify/Metafield/1"
     assert fc.calls[0][1]["ownerId1"] == "gid://shopify/Product/5"

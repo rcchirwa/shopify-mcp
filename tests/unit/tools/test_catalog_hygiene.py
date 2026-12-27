@@ -1408,6 +1408,7 @@ def test_tail_unknown_gids_at_confirm_marks_ok_false():
     )
     tail = _parse_tail(out)
     assert tail["ok"] is False
+    assert any("201" in e["message"] for e in tail["errors"])
 
 
 # ---------- Helpers — Story 9.1 (update_product_category) ----------
@@ -4532,7 +4533,8 @@ def test_s96_user_errors_already_bound_treated_as_success():
         variant_media=[{"variantId": _S96_VARIANT_A, "mediaIds": [_S96_MEDIA_1]}],
         confirm=True,
     )
-    assert "CONFIRMED" in out
+    assert "CONFIRMED — Bind variant images" in out
+    assert _parse_tail(out)["ok"] is True
 
 
 def test_s96_user_errors_other_returned_as_error():

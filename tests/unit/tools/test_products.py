@@ -2430,6 +2430,7 @@ def test_update_description_warns_on_onclick():
     tools, fc = _build([{"product": {"bodyHtml": ""}}])
     out = tools["update_product_description"](product_id="7", new_description=new_desc)
     assert "⚠ DANGEROUS HTML DETECTED" in out
+    assert "'onclick='" in out
 
 
 def test_update_description_warns_on_onload_with_space_before_equals():
@@ -2473,6 +2474,7 @@ def test_update_description_warns_on_style_tag_css_injection():
     tools, fc = _build([{"product": {"bodyHtml": ""}}])
     out = tools["update_product_description"](product_id="7", new_description=new_desc)
     assert "⚠ DANGEROUS HTML DETECTED" in out
+    assert "'<style> (tag stripped by sanitizer)'" in out
     assert len(fc.calls) == 1
 
 

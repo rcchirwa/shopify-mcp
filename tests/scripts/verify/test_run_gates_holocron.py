@@ -479,6 +479,13 @@ def test_every_test_yml_step_has_explicit_classification():
         "lint": 5,
         "dependency-audit": 3,
     }
+    # The order is the contract: erase before the run, combine after it, report last.
+    assert [argv for argv in jobs["offline-tests"] if argv[0] == "coverage"] == [
+        ["coverage", "erase"],
+        ["coverage", "run", "-m", "pytest", "-v", "-n", "auto"],
+        ["coverage", "combine"],
+        ["coverage", "report", "-m", "--fail-under=100"],
+    ]
     assert reports == set()
 
 
