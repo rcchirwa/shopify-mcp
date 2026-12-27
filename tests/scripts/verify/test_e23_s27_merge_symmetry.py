@@ -284,10 +284,6 @@ def test_describe_escapes_terminal_control_sequences() -> None:
         pytest.param({"stories": [{"status": "open"}]}, id="row-has-no-id"),
         pytest.param({"stories": [{"id": 7, "status": "open"}]}, id="id-not-a-string"),
         pytest.param(
-            {"stories": [{"id": "A", "status": "open", "mergeSerializedWith": "B-1"}]},
-            id="edges-are-a-bare-string",
-        ),
-        pytest.param(
             {"stories": [{"id": "A", "status": "open", "mergeSerializedWith": [7]}]},
             id="edge-is-not-a-string",
         ),

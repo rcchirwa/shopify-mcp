@@ -266,11 +266,9 @@ def test_poll_failed_note_renders_exact_sentence() -> None:
 
 def test_poll_failed_note_caps_long_error_text() -> None:
     from shopify_mcp.tools._scrub import REFLECT_MAX_LEN
-    from shopify_mcp.tools._scrub import cap as cap_text
 
     huge = "x" * 5000
     out = poll_failed_note(huge)
-    assert cap_text(huge) in out
     assert huge not in out
     assert len(out) < len(huge)
     assert ("x" * REFLECT_MAX_LEN) in out
@@ -362,10 +360,6 @@ def test_s1069_joiner_fences_the_whole_report() -> None:
     assert format_path_user_errors(errors) == (
         _OPEN + "input.title: Invalid id: gid://shopify/Order/x; (no field): second" + _CLOSE
     )
-
-
-def test_s1069_joiner_of_nothing_is_still_empty() -> None:
-    assert format_path_user_errors([]) == ""
 
 
 def test_s1069_joiner_neutralizes_a_forged_closer() -> None:

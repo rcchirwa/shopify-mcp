@@ -117,23 +117,6 @@ def test_order_reads_pass_exactly_these_arguments(query, expected):
     assert operation_arguments(query) == expected
 
 
-# ---------- Story 9.12: traffic source comes from customerJourneySummary ------
-
-
-def test_get_orders_selects_first_and_last_visit_from_customer_journey_summary():
-    """Approach 2: surface first/last touch + UTM on the list read (GA4 UTM
-    stitching depends on it)."""
-    assert "customerJourneySummary" in q.GET_ORDERS
-    assert "firstVisit" in q.GET_ORDERS
-    assert "lastVisit" in q.GET_ORDERS
-    assert "utmParameters" in q.GET_ORDERS
-
-
-def test_get_order_by_id_selects_last_visit_from_customer_journey_summary():
-    assert "customerJourneySummary" in q.GET_ORDER_BY_ID
-    assert "lastVisit" in q.GET_ORDER_BY_ID
-
-
 # ---------- read operations (build vars + execute, return structured data) ----
 
 

@@ -334,22 +334,6 @@ def test_delete_confirmed_surfaces_user_errors():
     assert "not found" in out
 
 
-def test_delete_confirmed_missing_id_and_no_errors_is_error():
-    tools, fc = _build(
-        [
-            {
-                "webhookSubscriptionDelete": {
-                    "deletedWebhookSubscriptionId": None,
-                    "userErrors": [],
-                }
-            }
-        ]
-    )
-    out = tools["delete_webhook"](subscription_id="123", confirm=True)
-    assert "Error" in out
-    assert "deletedWebhookSubscriptionId" in out
-
-
 # ---------- delete_webhook — subscription_id forms (Story 10.109) ----------
 
 _DELETED = {

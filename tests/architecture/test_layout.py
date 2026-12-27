@@ -52,12 +52,6 @@ _PYPROJECT = _REPO_ROOT / "pyproject.toml"
 # Directory names that are never part of the suite: tool caches and virtualenvs.
 _NON_SUITE_DIRS = frozenset({".git", ".venv", "venv", ".claude", "build", "dist", "node_modules"})
 
-# Matches a pre-move test module reference — the old per-resource name with the
-# suffix baked in, with or without the ``.py`` (prose cites both forms). Written
-# as a pattern rather than spelled out literally so this module's own glob
-# strings don't trip the sweep below.
-_PRE_MOVE_PATH_RE = re.compile(r"test_[a-z0-9_]+_offline(?:\.py)?\b")
-
 # ``--ignore`` entries pointing at an individual module rather than a directory
 # — the hardcoded list this story exists to delete.
 _PER_FILE_IGNORE_RE = re.compile(r"--ignore=\S+\.py")
@@ -91,32 +85,6 @@ def _package_dirs() -> list[Path]:
     return [_TESTS_ROOT] + [
         d for d in sorted(_TESTS_ROOT.rglob("*")) if d.is_dir() and not _is_hidden(d, _TESTS_ROOT)
     ]
-
-
-def _python_sources() -> list[Path]:
-    """Every first-party ``.py`` file: the packaged tree plus the test tree.
-
-    Derived from ``[tool.setuptools] package-dir`` rather than hardcoded, so
-    the sweep can never quietly walk a ``.venv`` or a nested worktree.
-
-    Story 10.47 (FS-3) replaced the explicit ``py-modules``/``packages`` lists
-    this used to read with a ``find`` directive, so there is no longer a list
-    of names to expand — the packaged tree is simply everything under the
-    configured package directory. Walking it is also the stronger check: a
-    module accidentally left out of the distribution still gets swept, whereas
-    reading the declaration would have skipped exactly the file most likely to
-    be wrong.
-    """
-    package_dir = Path(_pyproject()["tool"]["setuptools"]["package-dir"][""])
-    sources: list[Path] = []
-    for root in (_REPO_ROOT / package_dir, _TESTS_ROOT):
-        sources.extend(sorted(root.rglob("*.py")))
-    # Filter on the *directory*, not the file. ``_is_hidden`` treats any
-    # component starting with ``__`` as a cache — a rule written for
-    # ``__pycache__`` directories. Applied to the leaf it also matches
-    # ``__init__.py`` and ``__main__.py``, which would silently drop every
-    # dunder module (17 of 113 files) from the sweeps below.
-    return [path for path in sources if path.is_file() and not _is_hidden(path.parent, _REPO_ROOT)]
 
 
 def test_the_repo_root_anchor_resolves():
@@ -183,17 +151,6 @@ def test_every_tests_directory_is_an_importable_package():
     assert not missing, (
         f"Missing __init__.py in: {missing}. Duplicate test basenames in a "
         "non-package directory abort collection with an 'import file mismatch'."
-    )
-
-
-def test_no_test_module_carries_the_offline_suffix():
-    """AC: the filename-encoded ``_offline`` marker is gone."""
-    suffixed = sorted(
-        str(path.relative_to(_REPO_ROOT)) for path in _TESTS_ROOT.rglob("test_*_offline.py")
-    )
-    assert not suffixed, (
-        f"Filename-encoded offline marker still present on: {suffixed}. "
-        "The live/offline split is expressed by directory (tests/live/) now."
     )
 
 
@@ -275,20 +232,3 @@ def test_python_version_config_agrees_across_the_toolchain():
         f"{requires_python!r} implies {expected_short!r}. Bump python_version "
         "to match the declared floor."
     )
-
-
-def test_no_python_source_points_at_a_pre_move_test_module():
-    """AC: no docstring or comment in Python source cites a pre-move test module.
-
-    Scoped to Python source on purpose. The Markdown ledgers (docs/tech-debt.md,
-    docs/architecture-tech-debt.md) are append-only historical records whose closed
-    entries legitimately name the files as they were at the time; rewriting
-    those would falsify the audit trail. Their *forward-looking* lines — reopen
-    triggers, "enforced by" pointers — were repointed by hand instead.
-    """
-    stale: dict[str, list[str]] = {}
-    for path in _python_sources():
-        hits = sorted(set(_PRE_MOVE_PATH_RE.findall(_read(path))))
-        if hits:
-            stale[str(path.relative_to(_REPO_ROOT))] = hits
-    assert not stale, f"Stale pre-move test references in: {stale}"

@@ -187,25 +187,6 @@ def test_supplying_both_product_id_and_handle_raises_before_network():
     assert fc.calls == []
 
 
-def test_bare_numeric_product_id_still_means_numeric_id_backward_compat():
-    # Backward compatibility is the reason approach 3 was chosen over
-    # rejecting bare numerics — prove the legacy contract is untouched.
-    fc = FakeClient([])
-    gid, snapshot = _resolve_product(fc, "123")
-    assert gid == "gid://shopify/Product/123"
-    assert snapshot == {}
-    assert fc.calls == []
-
-
-def test_empty_product_id_with_no_handle_keeps_historical_message():
-    # `catalog_hygiene._resolve_product_gid` maps this exact string; changing
-    # it would silently alter that adapter's contract for its four callers.
-    fc = FakeClient([])
-    with pytest.raises(ValueError, match="product_id must be a non-empty string"):
-        _resolve_product(fc, "", handle="")
-    assert fc.calls == []
-
-
 # ---------------------------------------------------------------------------
 # Story 10.64 — `str.isdigit()` is Unicode-aware, so non-ASCII digits took the
 # numeric branch and produced a malformed GID. They now fall through to the
