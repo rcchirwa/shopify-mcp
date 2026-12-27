@@ -71,7 +71,12 @@ jobs:
         # (`patch = ["subprocess"]`), each writes its own data file, and
         # `coverage combine` joins the files for the report step below. Do not
         # drop the combine line: the report would then find no data and fail.
+        # `coverage erase` comes first because combine joins every data file
+        # it finds: a file that an earlier, stopped run left behind would be
+        # counted as coverage of this tree. CI starts clean, but run_gates.py
+        # runs these same lines in a live worktree.
         run: |
+          coverage erase
           coverage run -m pytest -v -n auto
           coverage combine
       - name: Enforce 100% coverage
