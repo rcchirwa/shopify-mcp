@@ -299,9 +299,18 @@ def test_every_query_in_the_source_is_checked():
     assert missed == [], f"the scan did not find {missed}; does it still read the source?"
 
 
-def test_the_builder_exception_is_needed_and_the_scan_reads_strings():
-    """Without the exception, the scan reports the strings in the registered
-    builders. So the test above cannot pass because the scan reads no strings."""
+def test_the_scan_reads_the_strings_in_each_file_with_a_constant(monkeypatch):
+    """With no constant excused, the scan reports each of these files. So the test
+    above cannot pass because the scan does not read the strings in a file."""
+    files = {label.rpartition(".")[0].replace(".", "/") for label in discover_documents()}
+    monkeypatch.setattr(admin_schema_snapshot, "_constant_documents", lambda *_: {})
+    _seen, unseen = scan_for_unseen_queries()
+    reported = {problem.partition(".py:")[0].removesuffix("/__init__") for problem in unseen}
+    assert files <= reported, f"no string that looks like GraphQL in {files - reported}"
+
+
+def test_the_builder_exception_is_needed():
+    """Without the exception, the scan reports the strings in the registered builders."""
     builders = {label.partition("[")[0] for label in builder_documents()}
     paths = {builder.rpartition(".")[0].replace(".", "/") + ".py" for builder in builders}
     _seen, unseen = scan_for_unseen_queries(builders=())
@@ -335,6 +344,7 @@ def scan_source(tmp_path, monkeypatch):
         (f'"""Doc."""\n\nnot_upper = "{_BAD}"\n', 3),
         ('class Holder:\n    query = "query Broken { shop { id }"\n', 2),
         (f'def send(client):\n    return client.execute("{_BAD}")\n', 2),
+        (f'def send(client):\n    client.execute("{_BAD}")\n', 2),
         (f'def send(client):\n    return client.execute(\n        """\n{_BAD}\n"""\n    )\n', 3),
         (f'def send(client):\n    query = "{_BAD}"\n    return client.execute(query)\n', 2),
         (f'FIRST, SECOND = "{_BAD}", 1\n', 1),
@@ -351,6 +361,7 @@ def scan_source(tmp_path, monkeypatch):
         "lower-case-name",
         "class-attribute",
         "literal-in-a-call",
+        "literal-in-a-call-statement",
         "literal-on-many-lines",
         "local-variable",
         "tuple-unpacking",
