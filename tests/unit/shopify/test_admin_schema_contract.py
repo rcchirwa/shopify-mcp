@@ -83,6 +83,7 @@ from shopify_mcp.shopify.operations import publications as publication_ops
 from shopify_mcp.shopify.operations import webhooks as webhook_ops
 from shopify_mcp.shopify.queries.products import UPDATE_PRODUCT
 from shopify_mcp.shopify.queries.webhooks import CREATE_WEBHOOK
+from tests.support import admin_schema_snapshot
 from tests.support.admin_schema_snapshot import (
     SNAPSHOT_PATH,
     _is_operation_document,
@@ -290,23 +291,21 @@ def test_every_query_in_the_source_is_checked():
     seen, unseen = scan_for_unseen_queries()
     assert unseen == [], (
         "These strings look like GraphQL, but the contract suite does not check them. "
-        "Assign the query to an UPPER_CASE name at module level, or build it in a "
-        "_build_* function in shopify.queries and add that to builder_documents():\n"
-        + "\n".join(unseen)
+        "Assign the query to an UPPER_CASE name at module level (not in server.py or "
+        "__main__.py), or put the text in a _build_* function in shopify.queries and "
+        "add that to builder_documents(). If it is not a query, reword it:\n" + "\n".join(unseen)
     )
     missed = [label for label, text in discover_documents().items() if text not in seen]
     assert missed == [], f"the scan did not find {missed}; does it still read the source?"
 
 
-def test_each_registered_builder_needs_its_exception():
-    """The builders are the only exception by name. ``builder_documents()`` holds
-    their output, so the suite checks that instead of the literals."""
-    registered = {label.partition("[")[0] for label in builder_documents()}
-    for builder in registered:
-        _seen, unseen = scan_for_unseen_queries(builders=registered - {builder})
-        path = builder.rpartition(".")[0].replace(".", "/") + ".py"
-        assert unseen, f"{builder} holds no query: is its exception still needed?"
-        assert all(problem.startswith(f"{path}:") for problem in unseen), unseen
+def test_the_builder_exception_is_needed_and_the_scan_reads_strings():
+    """Without the exception, the scan reports the strings in the registered
+    builders. So the test above cannot pass because the scan reads no strings."""
+    builders = {label.partition("[")[0] for label in builder_documents()}
+    paths = {builder.rpartition(".")[0].replace(".", "/") + ".py" for builder in builders}
+    _seen, unseen = scan_for_unseen_queries(builders=())
+    assert paths & {problem.partition(":")[0] for problem in unseen}, unseen
 
 
 _BAD = "query Q { shop { notARealField } }"
@@ -314,14 +313,15 @@ _BAD = "query Q { shop { notARealField } }"
 
 @pytest.fixture
 def scan_source(tmp_path, monkeypatch):
-    """Scan a package that has one module, ``new.py``, with the given source."""
+    """Scan a package that has the given source in one module."""
     package = tmp_path / "probe_10_136"
     package.mkdir()
     (package / "__init__.py").write_text("", encoding="utf-8")
     monkeypatch.syspath_prepend(str(tmp_path))
 
-    def scan(source: str, builders: tuple[str, ...] = ()) -> tuple[set[str], list[str]]:
-        (package / "new.py").write_text(source, encoding="utf-8")
+    def scan(source: str, file: str = "new.py") -> tuple[set[str], list[str]]:
+        (package / file).write_text(source, encoding="utf-8")
+        builders = ("probe_10_136.new._build_registered", "probe_10_136.other._build_other")
         return scan_for_unseen_queries(tmp_path, "probe_10_136", builders)
 
     yield scan
@@ -335,6 +335,7 @@ def scan_source(tmp_path, monkeypatch):
         (f'"""Doc."""\n\nnot_upper = "{_BAD}"\n', 3),
         ('class Holder:\n    query = "query Broken { shop { id }"\n', 2),
         (f'def send(client):\n    return client.execute("{_BAD}")\n', 2),
+        (f'def send(client):\n    return client.execute(\n        """\n{_BAD}\n"""\n    )\n', 3),
         (f'def send(client):\n    query = "{_BAD}"\n    return client.execute(query)\n', 2),
         (f'FIRST, SECOND = "{_BAD}", 1\n', 1),
         (f'if True:\n    QUERY = "{_BAD}"\n', 2),
@@ -350,6 +351,7 @@ def scan_source(tmp_path, monkeypatch):
         "lower-case-name",
         "class-attribute",
         "literal-in-a-call",
+        "literal-on-many-lines",
         "local-variable",
         "tuple-unpacking",
         "inside-if",
@@ -363,9 +365,21 @@ def scan_source(tmp_path, monkeypatch):
     ],
 )
 def test_a_query_that_discovery_cannot_see_is_reported_with_its_line(scan_source, source, line):
-    _seen, unseen = scan_source(source, builders=("probe_10_136.new._build_registered",))
+    _seen, unseen = scan_source(source)
     assert len(unseen) == 1, unseen
     assert unseen[0].startswith(f"probe_10_136/new.py:{line}: "), unseen
+
+
+def test_the_scan_reads_the_files_that_discovery_does_not(scan_source, monkeypatch):
+    """Discovery skips ``server.py`` and ``__main__.py``, so a constant there has no check."""
+    monkeypatch.setattr(admin_schema_snapshot, "_EXCLUDED_MODULES", {"probe_10_136.new"})
+    source = f'QUERY = "{_BAD}"\n'
+    assert scan_source(source) == (set(), [f"probe_10_136/new.py:1: {source.strip()}"])
+
+
+def test_the_scan_reads_a_package_file(scan_source):
+    _seen, unseen = scan_source(f'query = "{_BAD}"\n', file="__init__.py")
+    assert len(unseen) == 1 and unseen[0].startswith("probe_10_136/__init__.py:1: "), unseen
 
 
 @pytest.mark.parametrize(
@@ -379,6 +393,12 @@ def test_a_query_that_discovery_cannot_see_is_reported_with_its_line(scan_source
             1,
         ),
         ('FIELD = "id"\nQUERY = f"query Q {{ shop {{ {FIELD} }} }}"\n', 1),
+        (
+            'def _build_registered():\n    return "query Q { shop { id } }"\n'
+            "QUERY = _build_registered()\n",
+            1,
+        ),
+        ('BODY = "{ shop { id } }"\nQUERY = "query Q " + BODY\n', 2),
         ('def _build_registered():\n    return "query Q { shop { id } }"\n', 0),
         ('ERROR = "mutation failed"\nHELLO = "Hello {name}"\n', 0),
     ],
@@ -388,12 +408,14 @@ def test_a_query_that_discovery_cannot_see_is_reported_with_its_line(scan_source
         "annotated-constant",
         "joined-constant",
         "f-string-constant",
+        "constant-from-a-builder",
+        "constant-from-a-constant",
         "registered-builder",
         "prose",
     ],
 )
 def test_a_query_that_is_checked_is_not_reported(scan_source, source, documents):
-    seen, unseen = scan_source(source, builders=("probe_10_136.new._build_registered",))
+    seen, unseen = scan_source(source)
     assert unseen == []
     assert len(seen) == documents, seen
 

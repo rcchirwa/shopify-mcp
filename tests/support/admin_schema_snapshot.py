@@ -12,8 +12,8 @@ disagree about which documents exist or how the snapshot is trimmed:
   ``shopify/queries`` too (``tools/media/_graphql.py``, ``client.py``).
 - :func:`builder_documents` is the explicit registry for documents assembled at
   call time, which no constant sweep can see.
-- :func:`scan_for_unseen_queries` reads the source and reports each query that is
-  in neither of the two.
+- :func:`scan_for_unseen_queries` reads the source and reports each string that
+  looks like GraphQL and is in neither of the two.
 - :func:`generate_sdl` trims a full introspected schema down to exactly what
   those documents reach, as deterministic SDL.
 
@@ -187,25 +187,31 @@ def scan_for_unseen_queries(
     package: str = "shopify_mcp",
     builders: Collection[str] | None = None,
 ) -> tuple[set[str], list[str]]:
-    """Return the documents that the scan found, and a problem for each unseen query.
+    """Return the constant documents that the scan read, and a problem for each unseen query.
 
     The scan reads each string literal in the source, by position (Story
     10.136). A literal that looks like GraphQL is a problem, with its file and
     line, unless it is:
 
-    - a docstring, or another string that is a statement by itself: no code can
-      send it;
+    - a docstring, or another string that is a statement by itself;
     - in the assignment of a constant that :func:`discover_documents` checks, and
       part of the text of that constant. Code that changes the literal (for
       example ``textwrap.dedent``) makes it a problem: assign the plain text;
     - in a builder in ``builders`` (``<module>.<function>``, by default those in
       :func:`builder_documents`): the suite checks its output. A literal that
-      the registered variants do not use is not reported.
+      the registered variants do not use is not reported. The exception does not
+      include a helper that the builder calls.
 
-    Not seen: a query of which no literal looks like GraphQL alone (for example
-    ``"query " + body``, ``%``, ``str.format`` or ``"".join`` on small parts),
-    and a query that is read from a file. ``FakeClient.execute`` checks such a
-    query when a test sends it (Story 10.135)."""
+    Not seen:
+
+    - a query of which no literal looks like GraphQL alone: ``"query " + body``,
+      or small parts in ``%``, ``str.format``, ``"".join`` or an f-string;
+    - a query that code makes from a checked constant (``QUERY.replace(...)``,
+      ``QUERY + more``), and a valid fragment that is written alone;
+    - a query that is read from a file, or is a bytes literal.
+
+    ``FakeClient.execute`` checks such a query when a test sends it (Story
+    10.135)."""
     if builders is None:
         builders = {label.partition("[")[0] for label in builder_documents()}
     seen: set[str] = set()
@@ -224,6 +230,7 @@ def scan_for_unseen_queries(
             ):
                 ignored.update(id(node) for node in ast.walk(statement))
             for name in _assigned_names(statement) & constants.keys():
+                seen.add(constants[name])
                 text_of.update((id(node), constants[name]) for node in ast.walk(statement))
         problems: set[int] = set()  # the parts of an f-string can share one line
         for node in ast.walk(tree):
@@ -231,10 +238,7 @@ def scan_for_unseen_queries(
                 continue
             if id(node) in ignored or not _is_operation_document(node.value):
                 continue
-            text = text_of.get(id(node), "")
-            if node.value in text:
-                seen.add(text)
-            else:
+            if node.value not in text_of.get(id(node), ""):
                 problems.add(node.lineno)
         where = path.relative_to(src_root).as_posix()
         lines = source.split("\n")
