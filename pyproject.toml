@@ -128,6 +128,9 @@ source = ["shopify_mcp", "scripts"]
 # `coverage report`. Without this the workers are not measured and the 100%
 # gate reads close to 0%. It also measures every other Python child process,
 # so a line that only a child runs now counts as covered.
+# `parallel = true` also makes `coverage erase` mandatory before each local run:
+# `coverage run` keeps the old `.coverage` file, and `coverage report` adds the
+# new data files to it, so without the erase the report is the sum of all runs.
 patch = ["subprocess"]
 parallel = true
 # The flat layout expressed "entry points aren't unit tested" by leaving

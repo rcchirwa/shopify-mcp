@@ -181,7 +181,7 @@ takes no test paths: `pyproject.toml` scopes discovery to `tests/`, and
 need real store credentials. Run those deliberately with `pytest tests/live`:
 
 ```bash
-coverage erase                      # drop data files a stopped run left behind
+coverage erase                      # mandatory before each run, see below
 coverage run -m pytest -v -n auto   # one pytest-xdist worker per core
 coverage combine                    # each worker writes its own data file
 coverage report --fail-under=100
@@ -189,6 +189,12 @@ ruff check .
 ruff format --check .   # or `ruff format .` to apply fixes
 mypy
 ```
+
+Always run `coverage erase` first, also before a run of one test file. Each
+`coverage run` writes new data files and keeps the old `.coverage` file, and
+`coverage report` adds the new files to that old file. Without the erase, the
+report shows the sum of all earlier runs and can show 100% for code that the
+last run did not cover.
 
 #### Keeping your environment in sync
 
