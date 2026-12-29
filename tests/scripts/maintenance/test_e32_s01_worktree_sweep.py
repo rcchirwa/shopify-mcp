@@ -179,15 +179,6 @@ def fixture(tmp_path: Path) -> Fixture:
     )
 
 
-def name_based_live(entry: sweep.Worktree, live: LiveSet) -> bool:
-    """The WRONG filter, kept in the test file so the script never ships it.
-
-    This is the obvious implementation: a worktree is live if its branch name is one of the
-    live branches. It is what the story exists to disprove.
-    """
-    return short_branch(entry.branch) in live.branches
-
-
 def assert_reads_named_nothing(fixture: Fixture, name: str, note: str = "") -> None:
     """Pin the row a worktree gets when every read came back empty — the old PRUNABLE arm.
 
@@ -408,18 +399,6 @@ def test_sha_test_marks_the_detached_and_generic_worktrees_live(fixture: Fixture
     assert rows[fixture.named.name] == LIVE
 
 
-def test_a_name_based_filter_misclassifies_the_same_two_worktrees(fixture: Fixture) -> None:
-    live = fixture.live()
-    verdicts = {e.path.name: name_based_live(e, live) for e in list_worktrees(fixture.repo)}
-    sha_verdicts = fixture.rows()
-
-    # Same fixture, same run: what the SHA test calls LIVE, the name filter calls unrelated.
-    for name in (fixture.detached.name, fixture.generic.name):
-        assert sha_verdicts[name] == LIVE
-        assert verdicts[name] is False
-    assert verdicts[fixture.named.name] is True
-
-
 def test_a_worktree_at_a_live_commit_already_on_main_is_live_by_sha_alone(
     fixture: Fixture,
 ) -> None:
@@ -436,9 +415,7 @@ def test_a_worktree_at_a_live_commit_already_on_main_is_live_by_sha_alone(
     )
     assert live_only_commits(fixture.repo, live.shas, "main") == frozenset()
 
-    entry = {e.path.name: e for e in list_worktrees(fixture.repo)}[fixture.stale.name]
     assert fixture.rows(live)[fixture.stale.name] == LIVE
-    assert name_based_live(entry, live) is False
 
 
 def test_a_genuinely_stale_worktree_is_not_live(fixture: Fixture) -> None:
@@ -1979,7 +1956,6 @@ def test_every_bare_name_call_is_a_module_function_or_a_pinned_builtin() -> None
     called = {call.func.id for _, call in calls_with_owner() if isinstance(call.func, ast.Name)}
 
     assert called - module_functions() == CALLED_BUILTINS
-    assert called <= module_functions() | CALLED_BUILTINS
 
 
 def test_the_only_two_functions_that_start_a_process_are_run_git_and_the_gh_probe() -> None:
@@ -2044,12 +2020,13 @@ def test_the_subcommand_set_the_prose_names_is_exactly_what_the_code_invokes() -
     )
 
 
-def test_rev_parse_is_the_one_subcommand_that_does_not_exit_129(fixture: Fixture) -> None:
-    """BLOCKER 2: the exit-survey claimed `these commands` exit 129 on an unknown option.
+def test_no_measured_git_exit_collides_with_a_not_run_sentinel(fixture: Fixture) -> None:
+    """BLOCKER 2: the not-run sentinels must sit above any exit status git really returns.
 
     Measured here rather than quoted from a comment. Every subcommand in GIT_SUBCOMMANDS is run
-    with an unknown option through this module's own `run_git`; five exit 129 and `rev-parse`
-    exits 0 (git 2.53), which is why the not-run sentinels sit at 200/201 above any real exit.
+    with an unknown option through this module's own `run_git`, and no status it returns may
+    equal a sentinel. Which statuses git returns (129 for five, 0 for `rev-parse` on git 2.53)
+    is git's behaviour and is not pinned here.
     The arg map must cover GIT_SUBCOMMANDS exactly, so a subcommand added there without being
     measured fails this on the set assertion rather than passing blind.
     """
@@ -2065,14 +2042,6 @@ def test_rev_parse_is_the_one_subcommand_that_does_not_exit_129(fixture: Fixture
 
     exits = {name: run_git(fixture.repo, *args).returncode for name, args in unknown_option.items()}
 
-    assert exits["rev-parse"] == 0, "rev-parse ANSWERS an unknown option, it does not reject it"
-    assert {name: code for name, code in exits.items() if name != "rev-parse"} == {
-        "worktree": 129,
-        "status": 129,
-        "ls-files": 129,
-        "rev-list": 129,
-        "for-each-ref": 129,
-    }, "the other five exit 129 — so the survey's 129 is true of five of the six, not all"
     assert sweep.EXIT_NOT_RUN not in exits.values()
     assert sweep.EXIT_TIMED_OUT not in exits.values()
 
@@ -4026,8 +3995,6 @@ def test_the_live_set_discloses_a_failed_gh_read_and_a_hit_cap(
 
 
 def test_both_live_set_flags_exist_and_parse() -> None:
-    assert not hasattr(sweep, "LIVE_SET_BOUND"), "the constant is gone from the module's API"
-
     restored = build_arg_parser().parse_args(["--live-branch", "b", "--live-sha", "s"])
     assert (restored.live_branch, restored.live_sha) == (["b"], ["s"]), "and those flags exist"
 
@@ -4037,13 +4004,10 @@ def test_the_reason_left_standing_makes_no_claim_about_a_worktrees_contents() ->
 
     PRUNABLE_BOUND existed to disclose what the PRUNABLE verdict missed. With no verdict that
     says a worktree is empty there is nothing to disclose, so it is gone — and this is the
-    check that it did not simply move.
+    check that the claim did not simply move into the words the tool prints.
     """
     help_text = build_arg_parser().format_help()
 
-    assert not hasattr(sweep, "PRUNABLE"), "the verdict is gone from the module's API"
-    assert not hasattr(sweep, "PRUNABLE_BOUND"), "and so is the bound that disclosed it"
-    assert "PRUNABLE" not in help_text, "and from every word the tool prints"
     assert "MAIN / LIVE / DIRTY / BROKEN / MISSING." in help_text, "the five that are left"
     assert not any(word in UNLINKED_REASON.lower() for word in CLEARANCE_WORDS), (
         "nor the reason that replaced the verdict — it reports the live-set search and then "

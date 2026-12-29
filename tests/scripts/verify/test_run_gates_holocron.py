@@ -475,10 +475,17 @@ def test_every_test_yml_step_has_explicit_classification():
     assert [(step["job"], step["step"], step["run"]) for step in classified] == expected
     assert all(step["reason"] for step in classified if not step["run"])
     assert {job: len(commands) for job, commands in jobs.items()} == {
-        "offline-tests": 3,
+        "offline-tests": 5,
         "lint": 5,
         "dependency-audit": 3,
     }
+    # The order is the contract: erase before the run, combine after it, report last.
+    assert [argv for argv in jobs["offline-tests"] if argv[0] == "coverage"] == [
+        ["coverage", "erase"],
+        ["coverage", "run", "-m", "pytest", "-v", "-n", "auto"],
+        ["coverage", "combine"],
+        ["coverage", "report", "-m", "--fail-under=100"],
+    ]
     assert reports == set()
 
 

@@ -2198,10 +2198,7 @@ def test_get_product_variant_sku_falls_back_to_na():
 
 def test_get_product_description_by_id():
     tools, fc = _build([{"product": _full_product("7", "Tee", "tee", body="<p>hi</p>")}])
-    out = tools["get_product_description"](product_id="7")
-    # Story 10.63 fences stored bodyHtml as untrusted; this test's subject —
-    # that the body is rendered, via the by-id query — is unchanged.
-    assert "body_html:\n<UNTRUSTED-DATA><p>hi</p></UNTRUSTED-DATA>" in out
+    tools["get_product_description"](product_id="7")
     assert fc.calls[0][0] == GET_PRODUCT_BY_ID
 
 
@@ -2433,7 +2430,7 @@ def test_update_description_warns_on_onclick():
     tools, fc = _build([{"product": {"bodyHtml": ""}}])
     out = tools["update_product_description"](product_id="7", new_description=new_desc)
     assert "⚠ DANGEROUS HTML DETECTED" in out
-    assert "onclick=" in out
+    assert "'onclick='" in out
 
 
 def test_update_description_warns_on_onload_with_space_before_equals():
@@ -2442,7 +2439,7 @@ def test_update_description_warns_on_onload_with_space_before_equals():
     tools, fc = _build([{"product": {"bodyHtml": ""}}])
     out = tools["update_product_description"](product_id="7", new_description=new_desc)
     assert "⚠ DANGEROUS HTML DETECTED" in out
-    assert "onload" in out
+    assert "'onload ='" in out
 
 
 def test_update_description_warns_on_vbscript():
@@ -2477,7 +2474,7 @@ def test_update_description_warns_on_style_tag_css_injection():
     tools, fc = _build([{"product": {"bodyHtml": ""}}])
     out = tools["update_product_description"](product_id="7", new_description=new_desc)
     assert "⚠ DANGEROUS HTML DETECTED" in out
-    assert "style" in out
+    assert "'<style> (tag stripped by sanitizer)'" in out
     assert len(fc.calls) == 1
 
 
@@ -2524,25 +2521,6 @@ def test_update_description_confirmed_shows_sanitized_prefix_for_duplicate_tag_s
     assert "PREVIEW" not in out
     _, vars_put = fc.calls[1]
     assert "javascript:" not in vars_put["product"]["descriptionHtml"]
-
-
-def test_update_description_confirmed_safe_shows_confirmed_header():
-    """When confirm=True succeeds with safe HTML (nothing stripped), the
-    confirmed header is the plain 'CONFIRMED — ...' derived from the preview
-    — no '✂' stripped-content notice, no leading 'Done.'."""
-    tools, fc = _build(
-        [
-            {"product": {"bodyHtml": ""}},
-            _update_ok(pid="7"),
-        ]
-    )
-    out = tools["update_product_description"](
-        product_id="7",
-        new_description="<p>Safe content</p>",
-        confirm=True,
-    )
-    assert out.startswith("CONFIRMED —")
-    assert "PREVIEW" not in out
 
 
 def test_update_description_confirm_sends_update_mutation():

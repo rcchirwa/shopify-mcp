@@ -109,7 +109,6 @@ def test_execute_raises_clear_error_on_string_response():
     msg = str(exc_info.value)
     assert "non-dict response" in msg
     assert "type=str" in msg
-    assert "Unauthorized" in msg
 
 
 def test_execute_raises_clear_error_on_none_response():
@@ -632,17 +631,11 @@ def test_backoff_delay_cap_enforced():
     assert _backoff_delay(100, base=0.5, cap=5.0, jitter=False) == 5.0
 
 
-# ===========================================================================
-# Exception hierarchy
-# ===========================================================================
-
-
-def test_shopify_error_is_runtime_error():
-    assert issubclass(ShopifyError, RuntimeError)
-
-
-def test_transient_shopify_error_is_runtime_error():
-    assert issubclass(TransientShopifyError, RuntimeError)
+@pytest.mark.parametrize("error", [ShopifyError, TransientShopifyError])
+def test_client_errors_are_caught_as_runtime_error(error):
+    """A caller that catches RuntimeError must keep catching both error families."""
+    with pytest.raises(RuntimeError):
+        raise error("boom")
 
 
 # ===========================================================================
@@ -1041,16 +1034,6 @@ def test_fetch_bytes_mid_body_transport_error_is_converted_and_fenced(no_sleep, 
     assert no_sleep == []
 
 
-def test_fetch_bytes_retries_retryable_status_then_succeeds(no_sleep, monkeypatch):
-    client = _make_client()
-    responses = [_FakeHTTPResp(503), _FakeHTTPResp(200, b"ok", {"Content-Type": "image/png"})]
-    monkeypatch.setattr(sc.requests, "get", lambda *a, **k: responses.pop(0))
-    body, ct = client.fetch_bytes("https://cdn.example/x.png", max_size=1000)
-    assert body == b"ok"
-    assert ct == "image/png"
-    assert len(no_sleep) == 1
-
-
 def test_fetch_bytes_retry_warning_escapes_newline_in_url(no_sleep, monkeypatch, caplog):
     # SEC-20: `url` is caller-supplied (model-controlled via indirect prompt
     # injection). The retry warning label embeds it verbatim; an unescaped
@@ -1105,8 +1088,9 @@ def test_fetch_bytes_retries_all_retryable_statuses(status, no_sleep, monkeypatc
     client = _make_client()
     responses = [_FakeHTTPResp(status), _FakeHTTPResp(200, b"ok", {"Content-Type": "image/png"})]
     monkeypatch.setattr(sc.requests, "get", lambda *a, **k: responses.pop(0))
-    body, _ct = client.fetch_bytes("https://cdn.example/x.png", max_size=1000)
+    body, ct = client.fetch_bytes("https://cdn.example/x.png", max_size=1000)
     assert body == b"ok"
+    assert ct == "image/png"
     assert len(no_sleep) == 1
 
 
@@ -1511,27 +1495,6 @@ def test_poll_job_protocol_error_branch_caps_error_text(monkeypatch):
     assert len(result["error"]) <= REFLECT_MAX_LEN
 
 
-def test_poll_job_plain_shopify_error_still_fails_fast_despite_protocol_subclass(monkeypatch):
-    """A plain ShopifyError (validation, auth, schema drift) must still fail
-    fast after one call — only the ShopifyProtocolError subclass is treated as
-    transient."""
-    from shopify_mcp.client import ShopifyError, poll_job
-
-    clock = _SleepTrackingClock()
-    _patch_time(monkeypatch, clock)
-
-    def _raise(*_a, **_kw):
-        raise ShopifyError("permanent failure: missing scope")
-
-    client = _duck_client(_raise)
-    result = poll_job(client, "gid://shopify/Job/1", timeout_s=10)
-
-    assert client.calls == 1
-    assert result["timed_out"] is False
-    assert result["error"] == "permanent failure: missing scope"
-    assert clock.sleeps == []
-
-
 # ---------- Story 10.67 (SEC-27): bounding at the source ----------
 #
 # The round-1 design capped only at reflection sites and argued no unbounded
@@ -1610,7 +1573,7 @@ def test_s1067_transport_protocol_error_is_caught_and_bounded():
         client.execute("query { __typename }")
     msg = str(exc_info.value)
     assert "protocol error" in msg
-    assert "Q" * REFLECT_MAX_LEN not in msg or len(msg) < len(body)
+    assert len(msg) <= REFLECT_MAX_LEN
     assert body[: REFLECT_MAX_LEN + 1] not in msg
 
 

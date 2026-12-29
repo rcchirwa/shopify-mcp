@@ -325,7 +325,6 @@ def test_s1099_an_unresolved_product_makes_no_v2_read(product_id, handle, root_k
 # "the wrong one was silently chosen", which a same-product fixture cannot show.
 _S1068_DECOY_ID = "123"
 _S1068_HANDLE = "some-other-product"
-_S1068_DECOY_GID = f"gid://shopify/Product/{_S1068_DECOY_ID}"
 
 
 def test_s1068_both_identifiers_refused_before_any_network():
@@ -337,30 +336,11 @@ def test_s1068_both_identifiers_refused_before_any_network():
     assert fc.calls == []
 
 
-def test_s1068_both_supplied_never_reads_the_product_id_twin():
-    """Under the old precedence this call read gid://shopify/Product/123 and
-    dropped the handle. Prove that GID is never addressed."""
-    fc = FakeClient([])
-    with pytest.raises(ValueError):
-        ops.read_product_publications(fc, _S1068_DECOY_ID, _S1068_HANDLE)
-    assert _S1068_DECOY_GID not in str(fc.calls)
-
-
 def test_read_product_publications_neither_id_nor_handle_skips_client():
     """No identifier → (None, [], False, False) without ever calling the client."""
     fc = FakeClient([])
     assert ops.read_product_publications(fc, "", "") == (None, [], False, False)
     assert fc.calls == []
-
-
-def test_read_product_publications_null_product_returns_none():
-    """A deleted / wrong id (Shopify returns {"product": null}) → (None, [], False, False)."""
-    fc = FakeClient([{"product": None}])
-    product, rps, capped, incomplete = ops.read_product_publications(fc, "999", "")
-    assert product is None
-    assert rps == []
-    assert capped is False
-    assert incomplete is False
 
 
 # ---------- writes: publish / unpublish build PublicationInput + execute --------

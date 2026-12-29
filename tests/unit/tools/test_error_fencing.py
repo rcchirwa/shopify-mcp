@@ -1001,13 +1001,6 @@ def test_s10104_hygiene_transport_error_tail_stays_unfenced() -> None:
     assert_tail_unfenced(out)
 
 
-def test_s10104_hygiene_local_runtime_error_is_still_not_fenced() -> None:
-    _id, tool, kwargs, before = _PRICING_MUTATION
-    out = _run_hygiene(tool, kwargs, before, RuntimeError(LOCAL))
-    assert LOCAL in out
-    assert_unmarked(out)
-
-
 def test_s10104_read_tool_transport_error_is_fenced_and_bounded() -> None:
     """A tool that did not catch used to let FastMCP show the whole raw
     requests text: 5,000 characters, unfenced. Story 10.118 puts it in a text

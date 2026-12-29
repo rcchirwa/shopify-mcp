@@ -50,7 +50,13 @@ dev = [
     # pip-audit fails the new CI job on any resolvable 8.x, so the floor must
     # sit above the fix, not just below the next major.
     "pytest>=9.0.3,<10",
-    "coverage>=7,<8",
+    # 7.10 is the first release with `patch = ["subprocess"]`, which
+    # [tool.coverage.run] below needs.
+    "coverage>=7.10,<8",
+    # Runs the suite on every core (`-n auto`). The time is in the script tests,
+    # which each build a real git repository. A cheaper setup has not been
+    # measured.
+    "pytest-xdist>=3.6,<4",
     "ruff>=0.6,<1",
     "mypy>=1.11,<2",
     "types-requests>=2.31,<3",
@@ -116,6 +122,17 @@ testpaths = ["tests"]
 # `scripts` holds the helper scripts ported from Holocron (arrival, worktree sweep,
 # ci_venvs, run_gates); they are held to the same 100% gate.
 source = ["shopify_mcp", "scripts"]
+# The suite runs on pytest-xdist workers (`-n auto`), which are child processes.
+# `patch = ["subprocess"]` starts coverage in every Python child, and each
+# process writes its own data file, so `coverage combine` must run before
+# `coverage report`. Without this the workers are not measured and the 100%
+# gate reads close to 0%. It also measures every other Python child process,
+# so a line that only a child runs now counts as covered.
+# `parallel = true` also makes `coverage erase` mandatory before each local run:
+# `coverage run` keeps the old `.coverage` file, and `coverage report` adds the
+# new data files to it, so without the erase the report is the sum of all runs.
+patch = ["subprocess"]
+parallel = true
 # The flat layout expressed "entry points aren't unit tested" by leaving
 # `shopify_mcp` (the old entry-point module) out of the `source` list above.
 # Folding seven names into one means that carve-out has to be an explicit omit.

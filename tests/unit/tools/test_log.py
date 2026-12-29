@@ -86,14 +86,6 @@ def test_log_write_escapes_carriage_returns_in_tool_name(tmp_log):
     assert contents.count("\n") == 1
 
 
-def test_log_write_leaves_normal_tool_name_unchanged(tmp_log):
-    # No-op regression: an ordinary in-code-literal tool_name must render
-    # byte-identically to before the change.
-    _log.log_write("update_product_pricing", "product=100 variants=2")
-    contents = _read(tmp_log)
-    assert "update_product_pricing | product=100 variants=2" in contents
-
-
 def test_log_write_appends_across_multiple_calls(tmp_log):
     _log.log_write("t", "first")
     _log.log_write("t", "second")

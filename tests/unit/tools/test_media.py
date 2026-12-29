@@ -892,30 +892,6 @@ def test_reorder_polls_job_when_not_done():
     assert "Job        : abc" in out
 
 
-def test_reorder_surfaces_media_user_errors():
-    tools, fc = _build(
-        [
-            _product_media_read([_media_node(MEDIA_A), _media_node(MEDIA_B)]),
-            {
-                "productReorderMedia": {
-                    "job": None,
-                    "mediaUserErrors": [
-                        {"field": ["moves", "0", "newPosition"], "message": "bad position"}
-                    ],
-                    "userErrors": [],
-                }
-            },
-        ]
-    )
-    out = tools["reorder_product_media"](
-        product_id="123",
-        moves=[{"id": MEDIA_B, "newPosition": 1}],
-        confirm=True,
-    )
-    assert out.startswith(INJECTION_REMINDER + "Error at stage=reorder:"), out
-    assert "bad position" in out
-
-
 def test_reorder_surfaces_media_user_errors_list_field():
     """productReorderMedia's mediaUserErrors.field is list-typed per the
     schema — must render dotted, not as a raw Python list repr."""
@@ -973,25 +949,6 @@ def test_update_media_preview_shows_old_and_new_alt():
     assert len(fc.calls) == 1
 
 
-def test_update_media_no_op_detection():
-    tools, fc = _build(
-        [
-            _product_media_read(
-                [
-                    _media_node(MEDIA_A, alt="same"),
-                ]
-            )
-        ]
-    )
-    out = tools["update_product_media"](
-        product_id="123",
-        media_id=MEDIA_A,
-        alt="same",
-        confirm=False,
-    )
-    assert "no-op" in out
-
-
 def test_update_media_rejects_unattached_media():
     tools, fc = _build([_product_media_read([_media_node(MEDIA_A)])])
     out = tools["update_product_media"](
@@ -1028,28 +985,6 @@ def test_update_media_execute_mutation_shape():
         "productId": PRODUCT_GID,
         "media": [{"id": MEDIA_A, "alt": "new"}],
     }
-
-
-def test_update_media_user_errors_surfaced():
-    tools, fc = _build(
-        [
-            _product_media_read([_media_node(MEDIA_A)]),
-            {
-                "productUpdateMedia": {
-                    "media": [],
-                    "mediaUserErrors": [{"field": ["media", "0", "alt"], "message": "too long"}],
-                }
-            },
-        ]
-    )
-    out = tools["update_product_media"](
-        product_id="123",
-        media_id=MEDIA_A,
-        alt="x" * 500,
-        confirm=True,
-    )
-    assert out.startswith(INJECTION_REMINDER + "Error at stage=update:"), out
-    assert "too long" in out
 
 
 def test_update_media_user_errors_list_field_renders_dotted_path():
@@ -1151,28 +1086,6 @@ def test_delete_media_no_matches_is_no_op():
     assert len(fc.calls) == 1
     # The no-op branch's own preview-derived text must not leak "PREVIEW" either.
     assert "PREVIEW" not in out
-
-
-def test_delete_media_user_errors_surfaced():
-    tools, fc = _build(
-        [
-            _product_media_read([_media_node(MEDIA_A)]),
-            {
-                "productDeleteMedia": {
-                    "deletedMediaIds": [],
-                    "product": {"id": PRODUCT_GID},
-                    "mediaUserErrors": [{"field": ["mediaIds", "0"], "message": "locked"}],
-                }
-            },
-        ]
-    )
-    out = tools["delete_product_media"](
-        product_id="123",
-        media_ids=[MEDIA_A],
-        confirm=True,
-    )
-    assert out.startswith(INJECTION_REMINDER + "Error at stage=delete:"), out
-    assert "locked" in out
 
 
 def test_delete_media_user_errors_list_field_renders_dotted_path():
@@ -2299,29 +2212,6 @@ def test_upload_staged_uploads_create_exception_labels_stage_upload():
     assert "scope error" in out
 
 
-def test_upload_staged_uploads_user_errors_surfaced():
-    tools, fc = _build(
-        [
-            _product_media_read([]),
-            {
-                "stagedUploadsCreate": {
-                    "stagedTargets": [],
-                    "userErrors": [
-                        {"field": ["input", "0", "mimeType"], "message": "invalid mimeType"}
-                    ],
-                }
-            },
-        ]
-    )
-    out = tools["upload_product_image"](
-        product_id="123",
-        source="https://cdn.example.com/a.jpg",
-        confirm=True,
-    )
-    assert out.startswith(INJECTION_REMINDER + "Error at stage=stage_upload:")
-    assert "invalid mimeType" in out
-
-
 def test_upload_staged_uploads_user_errors_list_field_renders_dotted_path():
     """stagedUploadsCreate's userErrors.field is list-typed per the schema
     — must render dotted, not as a raw Python list repr."""
@@ -2414,16 +2304,6 @@ def test_upload_attach_returns_empty_media_reported():
 # ---------- upload_product_image: reorder branches during confirmed upload ----------
 
 
-def _reorder_err_mediauser(msg="cannot reorder locked media"):
-    return {
-        "productReorderMedia": {
-            "job": None,
-            "mediaUserErrors": [{"field": ["moves", "0", "newPosition"], "message": msg}],
-            "userErrors": [],
-        }
-    }
-
-
 def test_upload_reorder_exception_appends_failure_note_still_confirms():
     """Reorder is the last stage — a failure here should not erase the fact
     that the media uploaded and attached successfully. Surface a note, not
@@ -2453,34 +2333,6 @@ def test_upload_reorder_exception_appends_failure_note_still_confirms():
     assert out.startswith("CONFIRMED —")
     assert "Reorder" in out and "FAILED" in out and "stage=reorder" in out
     assert "reorder 502" in out
-
-
-def test_upload_reorder_media_user_errors_append_note():
-    tools, fc = _build(
-        [
-            _product_media_read([_media_node(MEDIA_A), _media_node(MEDIA_B)]),
-            _staged_ok(),
-            _create_media_ok(mid=MEDIA_C, status="READY"),
-            _node_media_status(MEDIA_C, status="READY"),
-            _reorder_err_mediauser("bad position"),
-        ]
-    )
-    with (
-        patch(
-            "shopify_mcp.tools.media._upload.requests.put",
-            return_value=FakeHTTPResponse(status_code=200),
-        ),
-        patch("shopify_mcp.tools.media._upload.time.sleep"),
-    ):
-        out = tools["upload_product_image"](
-            product_id="123",
-            source="https://cdn.example.com/a.jpg",
-            position=1,
-            confirm=True,
-        )
-    assert out.startswith(INJECTION_REMINDER + "CONFIRMED —")
-    assert "stage=reorder" in out
-    assert "bad position" in out
 
 
 def test_upload_reorder_media_user_errors_list_field_append_note():

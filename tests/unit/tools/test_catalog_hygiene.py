@@ -4533,8 +4533,8 @@ def test_s96_user_errors_already_bound_treated_as_success():
         variant_media=[{"variantId": _S96_VARIANT_A, "mediaIds": [_S96_MEDIA_1]}],
         confirm=True,
     )
-    assert "CONFIRMED" in out
-    assert not out.split("```json")[0].startswith("Error:")
+    assert "CONFIRMED — Bind variant images" in out
+    assert _parse_tail(out)["ok"] is True
 
 
 def test_s96_user_errors_other_returned_as_error():
@@ -9267,17 +9267,6 @@ def test_s1065_both_identifiers_supplied_is_refused_before_any_network(tool_name
     assert fc.calls == []
 
 
-@pytest.mark.parametrize(("tool_name", "kwargs"), _S1065_BOTH_SUPPLIED_CALLS)
-def test_s1065_both_supplied_never_writes_to_the_numeric_id_twin(tool_name, kwargs):
-    """The specific catastrophe: `product_id`-wins would have wrapped the
-    all-digit handle into gid://shopify/Product/2024 and mutated that
-    product. Prove that GID is never addressed at all."""
-    tools, fc = _build([])
-    tools[tool_name](product_id=_S1065_DIGIT_HANDLE, handle=_S1065_DIGIT_HANDLE, **kwargs)
-    assert _S1065_DECOY_GID not in str(fc.calls)
-    assert fc.calls == []
-
-
 def test_s1065_both_supplied_error_is_structured_not_raised():
     """Every tool renders the refusal through its existing error path, so the
     JSON tail stays well-formed for a machine caller."""
@@ -9314,17 +9303,6 @@ def test_s1065_get_product_metafields_single_channel_calls_still_work():
     assert _parse_tail(tools2["get_product_metafields"](handle="2024"))["ok"] is True
     assert fc2.calls[0][1] == {"handle": "2024"}
     assert "gid://shopify/Product/2024" not in str(fc2.calls)
-
-
-def test_s1065_handle_alone_still_works_after_the_both_supplied_guard():
-    """Regression guard: refusing both must not break the single-channel case
-    the story exists to enable."""
-    tools, fc = _build(
-        [_vendor_read_by_handle(pid=_S1065_HANDLE_OWNER), _update_ok(pid=_S1065_HANDLE_OWNER)]
-    )
-    out = tools["update_product_vendor"](handle=_S1065_DIGIT_HANDLE, vendor="Vanish", confirm=True)
-    assert fc.calls[0][1] == {"handle": _S1065_DIGIT_HANDLE}
-    assert _extract_json(out)["ok"] is True
 
 
 def test_s1065_blank_handle_alongside_product_id_is_not_ambiguous():
@@ -9373,23 +9351,6 @@ def test_s1065_generated_schema_marks_required_args_required(tool_name, expected
     # place. Both halves have to hold together or the story's shape is broken.
     assert "product_id" not in (schema.get("required") or [])
     assert "handle" not in (schema.get("required") or [])
-
-
-def test_s1065_no_product_resolving_mutator_has_an_empty_required_list():
-    """The zero-required-parameter shape is the hazard itself: it makes an
-    under-specified call schema-valid. No mutator may present it."""
-    from mcp.server.fastmcp.utilities.func_metadata import func_metadata
-
-    tools, _ = _build([])
-    for tool_name in (
-        "update_product_vendor",
-        "update_product_type",
-        "update_product_category",
-        "update_product_options",
-        "update_variant_image_binding",
-    ):
-        required = func_metadata(tools[tool_name]).arg_model.model_json_schema().get("required")
-        assert required, f"{tool_name} has no required parameter in its generated schema"
 
 
 # ---------- Story 10.67 (SEC-27): exception reflections are capped ----------

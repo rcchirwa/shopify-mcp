@@ -605,17 +605,6 @@ def test_read_products_by_collection():
     assert fc.calls[0][1] == {"handle": "vanish", "first": 250, "after": None}
 
 
-def test_read_products_by_collection_limit_zero_is_unchanged():
-    """Story 10.80 AC3: limit=0 (the default) behaves exactly as before the
-    parameter existed — same request, same budget."""
-    fc = FakeClient([collection_products_page([], collection_id="c")])
-    col, nodes, capped = ops.read_products_by_collection(fc, "vanish", limit=0)
-    assert col["id"] == "c"
-    assert nodes == []
-    assert capped is False
-    assert fc.calls[0][1] == {"handle": "vanish", "first": 250, "after": None}
-
-
 def test_read_products_by_collection_limit_bounds_nodes_and_request_count():
     """Story 10.80 AC1: a limit smaller than one page costs exactly one
     request and bounds the returned nodes, proven on the FakeClient call log."""

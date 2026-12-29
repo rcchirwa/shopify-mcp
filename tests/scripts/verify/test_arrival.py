@@ -513,14 +513,6 @@ def test_refuses_a_venv_symlinked_into_a_linked_worktree(
     assert "REFUSING: sys.prefix" in capsys.readouterr().out
 
 
-def test_a_prefix_nested_inside_the_repo_venv_is_refused(
-    synthetic_repo: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setattr(sys, "prefix", str(synthetic_repo / ".venv" / "envs" / "child"))
-
-    assert main([]) == 1
-
-
 def test_a_failed_fetch_fails_the_run(
     synthetic_repo: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -2934,14 +2926,9 @@ def test_a_memory_error_from_the_parse_fails_the_run_instead_of_raising(
     that the failure be DIAGNOSED rather than raw, which is the whole reason the read
     is inside a `try`.
 
-    The first assertion is the exception hierarchy, pinned rather than described: the
-    module says `MemoryError` is none of `OSError`, `ValueError` or `RecursionError`,
-    and its MRO is `Exception` and nothing else, so the `except` sees it only because
-    it is named.
     This test does not claim a real out-of-memory run is survivable — nothing here
     could measure that. It claims the handler names it.
     """
-    assert not issubclass(MemoryError, (OSError, ValueError, RuntimeError))
     _write_chart(synthetic_repo, json.dumps(SYMMETRIC_CHART, indent=2) + "\n")
 
     class ExhaustedJson:

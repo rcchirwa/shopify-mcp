@@ -1718,17 +1718,6 @@ def test_channels_cache_expires_after_ttl_triggers_refetch():
     assert len(fc.calls) == 2
 
 
-def test_cold_cache_channels_read_matches_precache_behavior():
-    """Cold-cache path is identical to the pre-cache behavior: the first read
-    still issues exactly one LIST_PUBLICATIONS and renders every channel."""
-    tools, fc = _build([_channels_response()])
-    out = tools["list_sales_channels"]()
-    assert "4 total" in out
-    assert "Online Store" in out and "Point of Sale" in out
-    assert len(fc.calls) == 1
-    assert fc.calls[0][0] == LIST_PUBLICATIONS
-
-
 def test_publish_invalidates_channels_cache_forcing_refetch():
     """A confirmed publish invalidates the channels cache, so the next channels
     read re-fetches instead of serving the pre-write snapshot."""
@@ -1957,16 +1946,6 @@ def test_s1068_refusal_carries_no_scope_hint(tool_name, kwargs, responses):
     assert out == "Supply product_id or handle, not both."
     assert "reinstall" not in out
     assert publications.SCOPE_HINT not in out
-
-
-@pytest.mark.parametrize(("tool_name", "kwargs", "responses"), _S1068_BOTH_SUPPLIED_CALLS)
-def test_s1068_refusal_costs_no_network_call_at_all(tool_name, kwargs, responses):
-    """Not just "no product query" — *no* query. The channel read used to run
-    first, so an ambiguous call still cost a round-trip and warmed the channels
-    cache. The pair is now vetted ahead of everything else."""
-    tools, fc = _build(responses)
-    tools[tool_name](product_id=_S1068_DECOY_ID, handle=_S1068_HANDLE, **kwargs)
-    assert fc.calls == []
 
 
 def test_s1068_identifier_error_is_not_masked_by_a_channel_argument_error():

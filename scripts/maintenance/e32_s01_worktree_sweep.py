@@ -160,6 +160,9 @@ TIMEOUT_SECONDS = 60
 #: commands were 0, 1 and 128 (a `rev-parse` that
 #: cannot answer at a registered path exits 128), and a signal-killed child reaches Python as a
 #: NEGATIVE code. None of those is 200 or 201.
+#: Those figures are a record of one measurement, and no test pins them. The test
+#: `test_no_measured_git_exit_collides_with_a_not_run_sentinel` runs each subcommand with an
+#: unknown option and asserts only that no status it returns equals a sentinel.
 EXIT_NOT_RUN = 200
 EXIT_TIMED_OUT = 201
 
